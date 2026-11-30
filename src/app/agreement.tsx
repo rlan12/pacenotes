@@ -106,7 +106,7 @@ export default function AgreementScreen() {
 function Term({ title, body, checked, onToggle }: { title: string; body: string; checked: boolean; onToggle: () => void }) {
   const pop = useSharedValue(checked ? 1 : 0);
   useEffect(() => {
-    pop.value = withSpring(checked ? 1 : 0, spring.bouncy);
+    pop.set(withSpring(checked ? 1 : 0, spring.bouncy));
   }, [checked, pop]);
   const boxStyle = useAnimatedStyle(() => ({
     backgroundColor: pop.value > 0.5 ? colors.go : 'rgba(255,255,255,0.04)',

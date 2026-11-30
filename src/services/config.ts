@@ -8,6 +8,8 @@ export const config = {
   mapboxToken: process.env.EXPO_PUBLIC_MAPBOX_TOKEN ?? '',
   supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL ?? '',
   supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '',
+  /** Public web address for partner links, e.g. https://pacenote.app (optional). */
+  linkBase: process.env.EXPO_PUBLIC_LINK_BASE ?? '',
 };
 
 export const hasMapbox = config.mapboxToken.startsWith('pk.');

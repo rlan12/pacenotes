@@ -7,14 +7,15 @@ import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glass } from '@/components/Glass';
-import { Backdrop, gradeColor, Podium, TurnGlyph } from '@/components/Graphics';
+import { Backdrop, Podium } from '@/components/Graphics';
 import { MapCanvas } from '@/components/map/MapCanvas';
+import { PaceNoteList } from '@/components/PaceNoteList';
 import type { MapHandle } from '@/components/map/types';
 import { Button, Chip, IconButton } from '@/components/Pressables';
 import { Track3D } from '@/components/Track3D';
 import { Txt } from '@/components/Txt';
 import { formatDistance, formatRelative, formatSpeed, formatTime } from '@/core/format';
-import { formatCallDistance, noteLabel, trackStats } from '@/core/paceNotes';
+import { trackStats } from '@/core/paceNotes';
 import { activeHazards, leaderboard, useApp } from '@/state/store';
 import { colors, hsl, radius, space } from '@/theme';
 
@@ -168,36 +169,7 @@ export default function TrackScreen() {
 
         <Animated.View entering={FadeInDown.duration(600).delay(500)} style={styles.section}>
           <SectionTitle title="Pace notes" detail={`${track.notes.length} calls`} />
-          <Glass strong style={{ paddingVertical: space.xs }}>
-            {track.notes.length === 0 ? (
-              <Txt variant="caption" style={{ padding: space.md }}>
-                This route is straight enough that there is nothing to call.
-              </Txt>
-            ) : (
-              track.notes.map((n, i) => (
-                <View key={n.id} style={[styles.noteRow, i > 0 && styles.noteDivider]}>
-                  <View style={[styles.noteGlyph, { backgroundColor: `${gradeColor(n)}22` }]}>
-                    <TurnGlyph note={n} size={30} color={gradeColor(n)} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Txt variant="bodyStrong">
-                      {noteLabel(n)}
-                      {n.modifiers.length ? ` ${n.modifiers.join(' ')}` : ''}
-                      {n.into ? ' into' : ''}
-                    </Txt>
-                    <Txt variant="caption" style={{ fontSize: 12 }}>
-                      {formatDistance(n.distance, settings.units)} · {n.angle}° · r {n.minRadius} m
-                    </Txt>
-                  </View>
-                  {n.distanceToNext ? (
-                    <Txt variant="mono" color={colors.textFaint}>
-                      {formatCallDistance(n.distanceToNext, settings.units === 'metric' ? 'metric' : 'imperial')}
-                    </Txt>
-                  ) : null}
-                </View>
-              ))
-            )}
-          </Glass>
+          <PaceNoteList notes={track.notes} units={settings.units} />
         </Animated.View>
       </ScrollView>
 
@@ -276,8 +248,5 @@ const styles = StyleSheet.create({
   boardEmpty: { alignItems: 'center', gap: 4, paddingVertical: space.lg },
   runRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm },
   mapCard: { height: 220, borderRadius: radius.lg, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.strokeStrong },
-  noteRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: 10 },
-  noteDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.stroke },
-  noteGlyph: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   cta: { position: 'absolute', left: space.md, right: space.md, bottom: 0 },
 });

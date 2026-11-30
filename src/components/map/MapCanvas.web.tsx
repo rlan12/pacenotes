@@ -4,7 +4,7 @@ import { MapUnavailable } from './MapUnavailable';
 import type { MapCanvasProps } from './types';
 
 /** Web build: Mapbox's native SDK is unavailable, so show the vector preview. */
-export function MapCanvas({ ref, routes = [], gates = [], hazards = [], waypoints = [], car, onPress, style, initialCenter, initialZoom, bottomInset, fixedView }: MapCanvasProps) {
+export function MapCanvas({ ref, routes = [], gates = [], hazards = [], waypoints = [], car, onPress, onLongPress, style, initialCenter, initialZoom, bottomInset, fixedView }: MapCanvasProps) {
   useImperativeHandle(ref, () => ({ flyTo() {}, fitTo() {} }));
   return (
     <MapUnavailable
@@ -15,6 +15,7 @@ export function MapCanvas({ ref, routes = [], gates = [], hazards = [], waypoint
       waypoints={waypoints}
       car={car}
       onPress={onPress}
+      onLongPress={onLongPress}
       center={initialCenter}
       zoom={initialZoom}
       bottomInset={bottomInset}

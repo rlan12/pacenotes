@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Check, Flag, MapPin, Play, RotateCcw, Satellite, Square, Trophy, Volume2, VolumeX, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CalloutBanner, DeltaChip, ProgressRail, SectorChips, SpeedReadout, Stopwatch } from '@/components/drive/Hud';
@@ -25,6 +25,7 @@ import { useFixStream } from '@/services/location';
 import { speech } from '@/services/speech';
 import { activeHazards, personalBest, useApp } from '@/state/store';
 import { colors, radius, space } from '@/theme';
+import { motion } from '@/theme/motion';
 
 type Phase = 'briefing' | 'armed' | 'running' | 'finished';
 type Mode = 'live' | 'sim';
@@ -331,7 +332,7 @@ export default function DriveScreen() {
 
       {/* Bottom HUD */}
       {phase === 'armed' || phase === 'running' ? (
-        <Animated.View entering={FadeInUp.springify().damping(18)} style={[styles.bottom, { paddingBottom: insets.bottom + space.sm }]}>
+        <Animated.View entering={motion.panelIn} style={[styles.bottom, { paddingBottom: insets.bottom + space.sm }]}>
           <Glass strong radius={radius.xl} style={styles.hud}>
             <ProgressRail fraction={hud.progress} color={colors.accent} />
             <View style={styles.hudRow}>
@@ -446,7 +447,7 @@ export default function DriveScreen() {
       {phase === 'finished' && result ? (
         <Animated.View entering={FadeIn.duration(300)} style={[StyleSheet.absoluteFill, styles.resultScrim]}>
           <ScrollView contentContainerStyle={{ paddingTop: insets.top + 80, paddingBottom: insets.bottom + space.lg, paddingHorizontal: space.md }}>
-            <Animated.View entering={ZoomIn.springify().damping(14)}>
+            <Animated.View entering={motion.cardIn}>
               <Glass strong radius={radius.xl} style={styles.result}>
                 {result.isPb ? (
                   <View style={styles.pb}>

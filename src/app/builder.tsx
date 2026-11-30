@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Check, ChevronRight, Globe, Lock, Minus, Plus, Trash2, Undo2, Users, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glass } from '@/components/Glass';
@@ -23,6 +23,7 @@ import { currentPosition } from '@/services/location';
 import { snapToRoads } from '@/services/routing';
 import { useApp } from '@/state/store';
 import { colors, radius, space } from '@/theme';
+import { motion } from '@/theme/motion';
 
 export default function BuilderScreen() {
   const insets = useSafeAreaInsets();
@@ -162,7 +163,7 @@ export default function BuilderScreen() {
 
       {/* Bottom panel */}
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.bottomWrap} pointerEvents="box-none">
-        <Animated.View entering={FadeInUp.duration(500)} layout={LinearTransition.springify().damping(18)} style={{ paddingBottom: insets.bottom + space.sm, paddingHorizontal: space.sm }}>
+        <Animated.View entering={FadeInUp.duration(500)} layout={motion.layout} style={{ paddingBottom: insets.bottom + space.sm, paddingHorizontal: space.sm }}>
           <Glass strong radius={radius.xl} style={styles.panel}>
             {!saving ? (
               <>

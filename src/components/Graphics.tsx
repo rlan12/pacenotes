@@ -19,6 +19,7 @@ import type { PaceNote, LngLat } from '@/core/types';
 import { colors, gradients, hsl, radius, space, spring } from '@/theme';
 
 import { unitShape } from './Track3D';
+import { turnGlyphGeometry } from './turnGlyphGeometry';
 import { Txt } from './Txt';
 
 const APath = Animated.createAnimatedComponent(Path);
@@ -61,7 +62,7 @@ export function RouteThumb({
 
   const dash = useSharedValue(0);
   useEffect(() => {
-    if (animate) dash.value = withRepeat(withTiming(1, { duration: 3200, easing: Easing.inOut(Easing.quad) }), -1, false);
+    if (animate) dash.set(withRepeat(withTiming(1, { duration: 3200, easing: Easing.inOut(Easing.quad) }), -1, false));
   }, [animate, dash]);
   const runner = useAnimatedProps(() => ({ strokeDashoffset: -dash.value * length }));
 
@@ -116,7 +117,7 @@ export function Podium({ entries }: { entries: PodiumEntry[] }) {
 function PodiumBlock({ rank, entry, height, delay }: { rank: number; entry?: PodiumEntry; height: number; delay: number }) {
   const rise = useSharedValue(0);
   useEffect(() => {
-    rise.value = withDelay(delay + 200, withSpring(1, spring.soft));
+    rise.set(withDelay(delay + 200, withSpring(1, spring.soft)));
   }, [delay, rise]);
   const style = useAnimatedStyle(() => ({ height: height * rise.value, opacity: rise.value }));
   const label = useAnimatedStyle(() => ({ opacity: rise.value, transform: [{ translateY: (1 - rise.value) * 20 }] }));
@@ -164,34 +165,11 @@ export function severity(note: PaceNote): number {
 }
 
 export function TurnGlyph({ note, size = 64, color = colors.text }: { note: PaceNote; size?: number; color?: string }) {
-  const s = severity(note);
-  const dir = note.direction === 'left' ? -1 : 1;
-  // Sweep from 20° (kink) to 200° (hairpin).
-  const sweep = (20 + s * 180) * (Math.PI / 180);
-  const r = size * (0.42 - s * 0.16);
-  const startX = size / 2 + dir * -r * 0.15;
-  const startY = size * 0.92;
-  const steps = 24;
-  const pts: [number, number][] = [];
-  const straight = size * 0.28;
-  for (let i = 0; i <= 4; i++) pts.push([startX, startY - (straight * i) / 4]);
-  const cx = startX + dir * r;
-  const cy = startY - straight;
-  for (let i = 1; i <= steps; i++) {
-    // Right turns run clockwise from the left of the centre, left turns the reverse.
-    const ang = dir > 0 ? Math.PI - (sweep * i) / steps : (sweep * i) / steps;
-    pts.push([cx + Math.cos(ang) * r, cy - Math.sin(ang) * r]);
-  }
-  const d = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
-  const [ex, ey] = pts[pts.length - 1];
-  const [px, py] = pts[pts.length - 3];
-  const ang = Math.atan2(ey - py, ex - px);
-  const head = size * 0.14;
-  const arrow = `M${(ex - head * Math.cos(ang - 0.6)).toFixed(1)} ${(ey - head * Math.sin(ang - 0.6)).toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}L${(ex - head * Math.cos(ang + 0.6)).toFixed(1)} ${(ey - head * Math.sin(ang + 0.6)).toFixed(1)}`;
+  const g = useMemo(() => turnGlyphGeometry(note.grade, note.direction, size), [note.grade, note.direction, size]);
   return (
     <Svg width={size} height={size}>
-      <Path d={d} stroke={color} strokeWidth={size * 0.09} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      <Path d={arrow} stroke={color} strokeWidth={size * 0.09} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <Path d={g.shaft} stroke={color} strokeWidth={g.strokeWidth} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <Path d={g.head} fill={color} stroke={color} strokeWidth={g.strokeWidth * 0.35} strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -212,9 +190,11 @@ export function gradeColor(note: PaceNote): string {
 export function Backdrop({ hue = 215, style }: { hue?: number; style?: StyleProp<ViewStyle> }) {
   const t = useSharedValue(0);
   useEffect(() => {
-    t.value = withRepeat(
-      withSequence(withTiming(1, { duration: 9000, easing: Easing.inOut(Easing.sin) }), withTiming(0, { duration: 9000, easing: Easing.inOut(Easing.sin) })),
-      -1,
+    t.set(
+      withRepeat(
+        withSequence(withTiming(1, { duration: 9000, easing: Easing.inOut(Easing.sin) }), withTiming(0, { duration: 9000, easing: Easing.inOut(Easing.sin) })),
+        -1,
+      ),
     );
   }, [t]);
   const a = useAnimatedStyle(() => ({ transform: [{ translateX: -40 + t.value * 80 }, { translateY: t.value * 30 }] }));

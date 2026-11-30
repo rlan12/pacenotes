@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import { chooseAttribution, normalizeCode, type Attribution, type AttributionSource } from '@/core/affiliate';
 import type { Units } from '@/core/format';
 import type { Hazard, Run, Track } from '@/core/types';
 
@@ -37,6 +38,10 @@ interface AppState {
   tracks: Record<string, Track>;
   runs: Run[];
   hazards: Hazard[];
+  /** Partner referral captured from a link or typed code, until it is claimed. */
+  referral: Attribution | null;
+  /** What the server said when the referral was last claimed, and for which account. */
+  referralClaim: { code: string; userId: string; result: string; at: number } | null;
 
   acceptAgreement: () => void;
   updateSettings: (patch: Partial<Settings>) => void;
@@ -48,6 +53,8 @@ interface AppState {
   confirmHazard: (id: string, extendMs?: number) => void;
   removeHazard: (id: string) => void;
   resetAll: () => void;
+  captureReferral: (raw: string, source: AttributionSource) => string | null;
+  setReferralClaim: (claim: AppState['referralClaim']) => void;
 }
 
 const defaultSettings: Settings = {
@@ -72,6 +79,8 @@ export const useApp = create<AppState>()(
       tracks: {},
       runs: [],
       hazards: [],
+      referral: null,
+      referralClaim: null,
 
       acceptAgreement: () => set({ agreement: { version: AGREEMENT_VERSION, acceptedAt: Date.now() } }),
       updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
@@ -92,13 +101,32 @@ export const useApp = create<AppState>()(
           ),
         })),
       removeHazard: (id) => set((s) => ({ hazards: s.hazards.filter((h) => h.id !== id) })),
-      resetAll: () => set({ agreement: null, settings: defaultSettings, tracks: {}, runs: [], hazards: [] }),
+      resetAll: () => set({ agreement: null, settings: defaultSettings, tracks: {}, runs: [], hazards: [], referral: null, referralClaim: null }),
+      captureReferral: (raw, source) => {
+        const code = normalizeCode(raw);
+        if (!code) return null;
+        const now = Date.now();
+        set((s) => {
+          const next = chooseAttribution(s.referral, { code, source, capturedAt: now }, now);
+          return next === s.referral ? s : { referral: next, referralClaim: null };
+        });
+        return code;
+      },
+      setReferralClaim: (referralClaim) => set({ referralClaim }),
     }),
     {
       name: 'pacenote-v1',
       version: 1,
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: ({ agreement, settings, tracks, runs, hazards }) => ({ agreement, settings, tracks, runs, hazards }),
+      partialize: ({ agreement, settings, tracks, runs, hazards, referral, referralClaim }) => ({
+        agreement,
+        settings,
+        tracks,
+        runs,
+        hazards,
+        referral,
+        referralClaim,
+      }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AppState>;
         return { ...current, ...p, settings: { ...defaultSettings, ...(p.settings ?? {}) } };

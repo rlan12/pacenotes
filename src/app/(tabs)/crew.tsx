@@ -106,7 +106,7 @@ function PushToTalk() {
   const press = useSharedValue(0);
   const ring = useSharedValue(0);
   useEffect(() => {
-    ring.value = withRepeat(withTiming(1, { duration: 2400, easing: Easing.out(Easing.quad) }), -1, false);
+    ring.set(withRepeat(withTiming(1, { duration: 2400, easing: Easing.out(Easing.quad) }), -1, false));
   }, [ring]);
   const button = useAnimatedStyle(() => ({
     transform: [{ perspective: 600 }, { rotateX: `${press.value * 14}deg` }, { translateY: press.value * 6 }, { scale: 1 - press.value * 0.04 }],
@@ -119,11 +119,11 @@ function PushToTalk() {
         accessibilityRole="button"
         accessibilityLabel="Push to talk (not connected)"
         onPressIn={() => {
-          press.value = withSpring(1, spring.snappy);
+          press.set(withSpring(1, spring.snappy));
           haptics.press();
         }}
-        onPressOut={() => (press.value = withSpring(0, spring.bouncy))}>
-        <Animated.View style={[styles.ptt, elevation(3), button]}>
+        onPressOut={() => press.set(withSpring(0, spring.bouncy))}>
+        <Animated.View style={[styles.ptt, { backgroundColor: '#141A26' }, elevation(3), button]}>
           <LinearGradient colors={['#2B3446', '#141A26']} start={{ x: 0.3, y: 0 }} end={{ x: 0.7, y: 1 }} style={styles.pttFace}>
             <View style={styles.pttBevel} />
             <Mic size={40} color={colors.textDim} strokeWidth={2} />

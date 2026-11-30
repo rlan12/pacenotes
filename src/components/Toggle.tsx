@@ -8,7 +8,7 @@ import { colors, spring } from '@/theme';
 export function Toggle({ value, onChange, accessibilityLabel }: { value: boolean; onChange: (v: boolean) => void; accessibilityLabel: string }) {
   const v = useSharedValue(value ? 1 : 0);
   useEffect(() => {
-    v.value = withSpring(value ? 1 : 0, spring.snappy);
+    v.set(withSpring(value ? 1 : 0, spring.snappy));
   }, [value, v]);
   const track = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(v.value, [0, 1], ['rgba(255,255,255,0.10)', colors.go]),

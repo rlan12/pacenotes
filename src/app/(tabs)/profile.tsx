@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Minus, Plus, ShieldCheck } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { BadgeDollarSign, ChevronRight, Minus, Plus, ShieldCheck } from 'lucide-react-native';
+import { useState, type ReactNode } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import { IconButton, Segmented } from '@/components/Pressables';
 import { TAB_BAR_HEIGHT } from '@/components/TabBar';
 import { Toggle } from '@/components/Toggle';
 import { Txt } from '@/components/Txt';
+import { PARTNER_PROGRAM } from '@/core/affiliate';
 import { samplePass } from '@/core/shapes';
 import { createTrack } from '@/core/track';
 import type { LngLat } from '@/core/types';
@@ -19,6 +20,8 @@ import { hasBackend, hasMapbox } from '@/services/config';
 import { haptics } from '@/services/haptics';
 import { newId } from '@/services/ids';
 import { currentPosition } from '@/services/location';
+import { useSession } from '@/hooks/useSession';
+import { signOut } from '@/services/partners';
 import { speech } from '@/services/speech';
 import { useApp, type MapLight } from '@/state/store';
 import { colors, radius, space } from '@/theme';
@@ -31,6 +34,7 @@ export default function ProfileScreen() {
   const saveTrack = useApp((s) => s.saveTrack);
   const resetAll = useApp((s) => s.resetAll);
   const useStore = useApp;
+  const { user } = useSession();
 
   const addSample = async () => {
     const origin: LngLat = (await currentPosition()) ?? [-105.0, 39.7];
@@ -138,6 +142,32 @@ export default function ProfileScreen() {
           </Row>
         </Section>
 
+        <Section title="Account & partners" delay={230}>
+          <Row label={user ? 'Signed in' : 'Account'} detail={!hasBackend ? 'Accounts are not switched on in this build' : (user?.email ?? 'Sign in to save tracks and join the partner program')}>
+            {hasBackend ? (
+              <Pressable
+                onPress={() => (user ? signOut().catch(() => {}) : router.push('/sign-in'))}
+                accessibilityRole="button"
+                hitSlop={8}>
+                <Txt variant="bodyStrong" color={user ? colors.textDim : colors.accent}>
+                  {user ? 'Sign out' : 'Sign in'}
+                </Txt>
+              </Pressable>
+            ) : null}
+          </Row>
+          <Pressable onPress={() => router.push('/partners')} accessibilityRole="button" style={styles.navRow}>
+            <BadgeDollarSign size={20} color={colors.go} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Txt variant="bodyStrong">{PARTNER_PROGRAM.name}</Txt>
+              <Txt variant="caption" style={{ fontSize: 12 }}>
+                Earn {Math.round(PARTNER_PROGRAM.directRate * 100)}% sharing Pacenote with your audience
+              </Txt>
+            </View>
+            <ChevronRight size={18} color={colors.textFaint} />
+          </Pressable>
+          <PartnerCodeRow />
+        </Section>
+
         <Section title="Safety" delay={260}>
           <View style={styles.agree}>
             <ShieldCheck size={20} color={colors.go} />
@@ -178,9 +208,78 @@ export default function ProfileScreen() {
         </Section>
 
         <Txt variant="caption" align="center" color={colors.textFaint}>
-          Pacenote {Constants.expoConfig?.version ?? ''} · No AI: pace notes are computed from road geometry
+          Pacenote {Constants.expoConfig?.version ?? ''}
         </Txt>
       </ScrollView>
+    </View>
+  );
+}
+
+/** Enter a partner's code, or see the one already attached. */
+function PartnerCodeRow() {
+  const referral = useApp((s) => s.referral);
+  const claim = useApp((s) => s.referralClaim);
+  const capture = useApp((s) => s.captureReferral);
+  const { user } = useSession();
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const claimFor = claim && referral && claim.code === referral.code && claim.userId === user?.id ? claim.result : null;
+  const status = !referral
+    ? null
+    : claimFor === 'applied' || claimFor === 'kept' || claimFor === 'locked'
+      ? 'Applied to your account'
+      : claimFor === 'unknown_code'
+        ? 'Code not recognised'
+        : claimFor === 'own_code'
+          ? "That's your own code"
+          : hasBackend
+            ? user
+              ? 'Applying…'
+              : 'Applies when you sign in'
+            : 'Saved on this device';
+
+  return (
+    <View style={{ gap: space.xs }}>
+      <Row label="Partner code" detail={referral ? `${referral.code} · ${status}` : 'Got a code from a creator? Enter it here.'} />
+      <View style={styles.codeEntry}>
+        <TextInput
+          value={draft}
+          onChangeText={(t) => {
+            setDraft(t);
+            setError(null);
+          }}
+          placeholder="CODE"
+          placeholderTextColor={colors.textFaint}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          style={styles.codeInput}
+          accessibilityLabel="Partner code"
+        />
+        <Pressable
+          accessibilityRole="button"
+          disabled={!draft.trim()}
+          onPress={() => {
+            const code = capture(draft, 'code');
+            if (code) {
+              haptics.success();
+              setDraft('');
+            } else {
+              haptics.error();
+              setError('Codes are 3–16 letters or numbers');
+            }
+          }}
+          style={({ pressed }) => [styles.codeApply, { opacity: !draft.trim() ? 0.4 : pressed ? 0.7 : 1 }]}>
+          <Txt variant="bodyStrong" color={colors.accent}>
+            Apply
+          </Txt>
+        </Pressable>
+      </View>
+      {error ? (
+        <Txt variant="caption" color={colors.stop} style={{ fontSize: 12 }}>
+          {error}
+        </Txt>
+      ) : null}
     </View>
   );
 }
@@ -229,4 +328,20 @@ const styles = StyleSheet.create({
   link: { paddingVertical: 6 },
   agree: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   dot: { width: 10, height: 10, borderRadius: 5 },
+  navRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 52 },
+  codeEntry: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  codeInput: {
+    flex: 1,
+    height: 44,
+    borderRadius: radius.md,
+    paddingHorizontal: space.md,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.strokeStrong,
+    color: colors.text,
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 16,
+    letterSpacing: 1.5,
+  },
+  codeApply: { height: 44, paddingHorizontal: space.md, justifyContent: 'center' },
 });
