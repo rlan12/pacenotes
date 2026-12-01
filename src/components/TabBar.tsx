@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { haptics } from '@/services/haptics';
-import { colors, elevation, glow, gradients, space, spring } from '@/theme';
+import { colors, glow, gradients, space, spring } from '@/theme';
 
 import { Glass } from './Glass';
 import { Txt } from './Txt';
@@ -32,14 +32,14 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
   const x = useSharedValue(slotIndex(state.index));
 
   useEffect(() => {
-    x.value = withSpring(slotIndex(state.index), spring.snappy);
+    x.set(withSpring(slotIndex(state.index), spring.snappy));
   }, [state.index, x]);
 
   const light = useAnimatedStyle(() => ({ transform: [{ translateX: x.value * slotW + slotW / 2 - 22 }] }));
 
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, space.sm) }]}>
-      <View style={[styles.shadow, elevation(3)]}>
+      <View style={styles.shadow}>
         <Glass radius={TAB_BAR_HEIGHT / 2} strong style={styles.bar}>
           <View style={styles.row} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
             {width > 0 ? (
@@ -92,12 +92,12 @@ function BuildButton() {
         accessibilityRole="button"
         accessibilityLabel="Build a track"
         onPressIn={() => {
-          press.value = withSpring(1, spring.snappy);
+          press.set(withSpring(1, spring.snappy));
           haptics.press();
         }}
-        onPressOut={() => (press.value = withSpring(0, spring.bouncy))}
+        onPressOut={() => press.set(withSpring(0, spring.bouncy))}
         onPress={() => router.push('/builder')}>
-        <Animated.View style={[styles.build, glow(colors.accentGlow, 24), style]}>
+        <Animated.View style={[styles.build, { backgroundColor: colors.accentDeep }, glow(colors.accentGlow, 24), style]}>
           <LinearGradient colors={gradients.accent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.buildFill}>
             <View style={styles.buildBevel} />
             <Plus size={26} color="#FFFFFF" strokeWidth={2.8} />

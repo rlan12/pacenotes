@@ -80,11 +80,11 @@ export function Track3D({
 
   useEffect(() => {
     if (spinSeconds > 0) {
-      yaw.value = withRepeat(withTiming(Math.PI * 2, { duration: spinSeconds * 1000, easing: Easing.linear }), -1, false);
+      yaw.set(withRepeat(withTiming(Math.PI * 2, { duration: spinSeconds * 1000, easing: Easing.linear }), -1, false));
     }
     if (drawIn) {
-      reveal.value = withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.cubic) });
-      lift.value = withTiming(1, { duration: 1400, easing: Easing.out(Easing.back(1.4)) });
+      reveal.set(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.cubic) }));
+      lift.set(withTiming(1, { duration: 1400, easing: Easing.out(Easing.back(1.4)) }));
     }
     return () => cancelAnimation(yaw);
   }, [spinSeconds, drawIn, yaw, reveal, lift]);
@@ -95,13 +95,13 @@ export function Track3D({
       onMoveShouldSetPanResponder: (_, g) => interactive && Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderGrant: () => {
         cancelAnimation(drag);
-        dragBase.value = drag.value;
+        dragBase.set(drag.get());
       },
       onPanResponderMove: (_, g) => {
-        drag.value = dragBase.value + g.dx * 0.012;
+        drag.set(dragBase.get() + g.dx * 0.012);
       },
       onPanResponderRelease: (_, g) => {
-        drag.value = withDecay({ velocity: g.vx * 2.2, deceleration: 0.996 });
+        drag.set(withDecay({ velocity: g.vx * 2.2, deceleration: 0.996 }));
       },
     }),
   );

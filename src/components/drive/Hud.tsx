@@ -1,12 +1,13 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, FadeOutUp, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
 import { HAZARD_LABELS, type Callout } from '@/core/callouts';
 import { formatDelta, formatDistance, formatSpeed, formatTime, type Units } from '@/core/format';
 import { noteSpeech } from '@/core/paceNotes';
 import { colors, glow, gradients, radius, space } from '@/theme';
+import { motion } from '@/theme/motion';
 
 import { Glass } from '../Glass';
 import { gradeColor, TurnGlyph } from '../Graphics';
@@ -53,9 +54,9 @@ export function CalloutBanner({
         : callout.notes.map(noteSpeech).join(' › ');
   const imminent = distanceTo < leadMeters;
   return (
-    <Animated.View key={callout.id} entering={FadeInDown.springify().damping(16)} exiting={FadeOutUp.duration(200)}>
+    <Animated.View key={callout.id} entering={motion.calloutIn} exiting={motion.calloutOut}>
       <Glass strong radius={radius.xl} tint={imminent ? `${color}2A` : undefined} style={[styles.banner, imminent && { borderColor: color }]}>
-        <View style={[styles.glyph, { backgroundColor: `${color}22` }, imminent && glow(color, 16)]}>
+        <View style={[styles.glyph, { backgroundColor: `${color}22`, borderColor: imminent ? color : 'transparent' }]}>
           {note && callout.kind === 'note' ? (
             <TurnGlyph note={note} size={52} color={color} />
           ) : (
@@ -138,7 +139,7 @@ export function ProgressRail({ fraction, color = colors.accent }: { fraction: nu
 
 const styles = StyleSheet.create({
   banner: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md },
-  glyph: { width: 76, height: 76, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  glyph: { width: 76, height: 76, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
   track: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden', marginTop: 6 },
   fill: { height: 4, borderRadius: 2, width: '100%', transformOrigin: 'left' },
   delta: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },

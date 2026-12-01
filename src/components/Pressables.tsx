@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import type { LucideIcon } from 'lucide-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -24,7 +24,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '@/services/haptics';
-import { colors, elevation, glow, gradients, radius, space, spring } from '@/theme';
+import { colors, glow, gradients, radius, space, spring } from '@/theme';
 
 import { Glass } from './Glass';
 import { Txt } from './Txt';
@@ -48,26 +48,27 @@ export function TiltCard({ children, onPress, style, maxTilt = 9, disabled }: Ti
   const rx = useSharedValue(0);
   const ry = useSharedValue(0);
   const pressed = useSharedValue(0);
-  const size = useSharedValue({ w: 1, h: 1 });
+  // Layout is only needed in the JS press handler, so a ref is enough.
+  const size = useRef({ w: 1, h: 1 });
 
   const onLayout = (e: LayoutChangeEvent) => {
-    size.value = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
+    size.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
   };
 
   const onPressIn = (e: GestureResponderEvent) => {
     const { locationX, locationY } = e.nativeEvent;
-    const nx = Math.max(-1, Math.min(1, (locationX / size.value.w) * 2 - 1));
-    const ny = Math.max(-1, Math.min(1, (locationY / size.value.h) * 2 - 1));
-    ry.value = withSpring(nx * maxTilt, spring.snappy);
-    rx.value = withSpring(-ny * maxTilt, spring.snappy);
-    pressed.value = withSpring(1, spring.snappy);
+    const nx = Math.max(-1, Math.min(1, (locationX / size.current.w) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, (locationY / size.current.h) * 2 - 1));
+    ry.set(withSpring(nx * maxTilt, spring.snappy));
+    rx.set(withSpring(-ny * maxTilt, spring.snappy));
+    pressed.set(withSpring(1, spring.snappy));
     haptics.tap();
   };
 
   const onPressOut = () => {
-    rx.value = withSpring(0, spring.bouncy);
-    ry.value = withSpring(0, spring.bouncy);
-    pressed.value = withSpring(0, spring.bouncy);
+    rx.set(withSpring(0, spring.bouncy));
+    ry.set(withSpring(0, spring.bouncy));
+    pressed.set(withSpring(0, spring.bouncy));
   };
 
   const animated = useAnimatedStyle(() => ({
@@ -137,9 +138,11 @@ export function Button({
 
   useEffect(() => {
     if (!shimmer || disabled) return;
-    sweep.value = withRepeat(
-      withSequence(withTiming(-1, { duration: 0 }), withTiming(1.4, { duration: 1600, easing: Easing.inOut(Easing.cubic) }), withTiming(1.4, { duration: 1400 })),
-      -1,
+    sweep.set(
+      withRepeat(
+        withSequence(withTiming(-1, { duration: 0 }), withTiming(1.4, { duration: 1600, easing: Easing.inOut(Easing.cubic) }), withTiming(1.4, { duration: 1400 })),
+        -1,
+      ),
     );
     return () => cancelAnimation(sweep);
   }, [shimmer, disabled, sweep]);
@@ -162,15 +165,15 @@ export function Button({
       disabled={disabled}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       onPressIn={() => {
-        press.value = withSpring(1, spring.snappy);
+        press.set(withSpring(1, spring.snappy));
         haptics.press();
       }}
       onPressOut={() => {
-        press.value = withSpring(0, spring.bouncy);
+        press.set(withSpring(0, spring.bouncy));
       }}
       onPress={onPress}
       style={[{ opacity: disabled ? 0.45 : 1 }, body, style]}>
-      <View style={[styles.btnShadow, { borderRadius: height / 2 }, fill && !disabled ? glow(glowColor, 22) : null]}>
+      <View style={[{ borderRadius: height / 2 }, fill ? { backgroundColor: fill[Math.floor(fill.length / 2)] } : null, fill && !disabled ? glow(glowColor, 22) : null]}>
         {fill ? (
           <LinearGradient
             colors={fill}
@@ -230,12 +233,12 @@ export function IconButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPressIn={() => {
-        press.value = withSpring(1, spring.snappy);
+        press.set(withSpring(1, spring.snappy));
         haptics.tap();
       }}
-      onPressOut={() => (press.value = withSpring(0, spring.bouncy))}
+      onPressOut={() => press.set(withSpring(0, spring.bouncy))}
       onPress={onPress}
-      style={[animated, elevation(2), style]}>
+      style={[animated, style]}>
       <Glass radius={size / 2} tint={active ? 'rgba(61,139,255,0.35)' : undefined} style={{ width: size, height: size }}>
         <View style={styles.center}>
           <Icon size={size * 0.42} color={color ?? (active ? '#CFE2FF' : colors.text)} strokeWidth={2.2} />
@@ -278,15 +281,17 @@ export function HoldToConfirm({
     if (disabled) return;
     setHolding(true);
     haptics.press();
-    progress.value = withTiming(1, { duration: durationMs * (1 - progress.value), easing: Easing.linear }, (finished) => {
-      if (finished) scheduleOnRN(done);
-    });
+    progress.set(
+      withTiming(1, { duration: durationMs * (1 - progress.get()), easing: Easing.linear }, (finished) => {
+        if (finished) scheduleOnRN(done);
+      }),
+    );
   };
 
   const cancel = () => {
     setHolding(false);
     cancelAnimation(progress);
-    progress.value = withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) });
+    progress.set(withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) }));
   };
 
   const fill = useAnimatedStyle(() => ({ width: progress.value * width }));
@@ -335,7 +340,7 @@ export function Segmented<T extends string>({
   const index = Math.max(0, options.findIndex((o) => o.value === value));
   const x = useSharedValue(index);
   useEffect(() => {
-    x.value = withSpring(index, spring.snappy);
+    x.set(withSpring(index, spring.snappy));
   }, [index, x]);
   const seg = width / options.length;
   const thumb = useAnimatedStyle(() => ({ width: seg - 6, transform: [{ translateX: 3 + x.value * seg }] }));
@@ -379,7 +384,6 @@ export function Chip({ label, color = colors.textDim, icon: Icon }: { label: str
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   sheenWrap: { borderRadius: radius.lg, overflow: 'hidden' },
-  btnShadow: { ...elevation(2) },
   btn: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', paddingHorizontal: space.md },
   btnBevel: {
     position: 'absolute',

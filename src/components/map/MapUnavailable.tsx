@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, G, Line, Path, Polygon } from 'react-native-svg';
 
 import type { Gate, Hazard, LngLat } from '@/core/types';
@@ -18,6 +18,7 @@ type Props = {
   waypoints: LngLat[];
   car?: MapCar | null;
   onPress?: (coord: LngLat) => void;
+  onLongPress?: (coord: LngLat) => void;
   center?: LngLat;
   zoom?: number;
   bottomInset?: number;
@@ -32,7 +33,7 @@ const invMercY = (y: number) => (Math.atan(Math.exp(y)) * 360) / Math.PI - 90;
  * configured. It draws the same data as the 3D map so screens stay usable,
  * and maps taps back to coordinates so the builder works.
  */
-export function MapUnavailable({ style, routes, gates, hazards, waypoints, car, onPress, center = [-105, 39.7], zoom = 14, bottomInset = 0, fixedView = false }: Props) {
+export function MapUnavailable({ style, routes, gates, hazards, waypoints, car, onPress, onLongPress, center = [-105, 39.7], zoom = 14, bottomInset = 0, fixedView = false }: Props) {
   const [size, setSize] = useState({ w: 390, h: 800 });
 
   const view = useMemo(() => {
@@ -79,24 +80,36 @@ export function MapUnavailable({ style, routes, gates, hazards, waypoints, car, 
 
   const chevron = chevronFC(car, 40).features[0];
 
+  // Where the current press started. Recorded on press-in because on the web a
+  // long-press fires from a timer, after the browser has cleared the event.
+  const pressAt = useRef<LngLat | null>(null);
+  const locate = (e: GestureResponderEvent): LngLat | null => {
+    const ne = e.nativeEvent as unknown as { locationX?: number; locationY?: number; clientX?: number; clientY?: number };
+    let x = ne.locationX;
+    let y = ne.locationY;
+    // Mouse clicks on the web carry client coordinates instead.
+    if ((typeof x !== 'number' || Number.isNaN(x)) && typeof ne.clientX === 'number') {
+      const rect = (e.currentTarget as unknown as HTMLElement).getBoundingClientRect();
+      x = ne.clientX - rect.left;
+      y = (ne.clientY ?? 0) - rect.top;
+    }
+    return typeof x === 'number' && typeof y === 'number' ? view.toLngLat(x, y) : null;
+  };
+  const fire = (cb?: (c: LngLat) => void) => {
+    if (cb && pressAt.current) cb(pressAt.current);
+  };
+
   return (
     <View style={[styles.fill, style]} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       <LinearGradient colors={['#0B1220', '#070A11', '#05070B']} style={StyleSheet.absoluteFill} />
       <Pressable
         style={StyleSheet.absoluteFill}
-        disabled={!onPress}
-        onPress={(e) => {
-          const ne = e.nativeEvent as unknown as { locationX?: number; locationY?: number; clientX?: number; clientY?: number };
-          let x = ne.locationX;
-          let y = ne.locationY;
-          // Mouse clicks on the web carry client coordinates instead.
-          if ((typeof x !== 'number' || Number.isNaN(x)) && typeof ne.clientX === 'number') {
-            const rect = (e.currentTarget as unknown as HTMLElement).getBoundingClientRect();
-            x = ne.clientX - rect.left;
-            y = (ne.clientY ?? 0) - rect.top;
-          }
-          if (typeof x === 'number' && typeof y === 'number') onPress?.(view.toLngLat(x, y));
-        }}>
+        disabled={!onPress && !onLongPress}
+        onPressIn={(e) => {
+          pressAt.current = locate(e);
+        }}
+        onPress={() => fire(onPress)}
+        onLongPress={() => fire(onLongPress)}>
         <Svg width={size.w} height={size.h}>
           <G opacity={0.5}>
             {Array.from({ length: 24 }, (_, i) => (

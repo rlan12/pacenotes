@@ -1,12 +1,14 @@
 import { TriangleAlert, X } from 'lucide-react-native';
+import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HAZARD_LABELS } from '@/core/callouts';
 import type { HazardType } from '@/core/types';
 import { haptics } from '@/services/haptics';
 import { colors, radius, space } from '@/theme';
+import { motion } from '@/theme/motion';
 
 import { Glass } from './Glass';
 import { IconButton } from './Pressables';
@@ -37,12 +39,15 @@ export function HazardSheet({
   onPick: (type: HazardType) => void;
 }) {
   const insets = useSafeAreaInsets();
+  // Three equal columns, sized from the measured row so gaps never force a wrap.
+  const [gridWidth, setGridWidth] = useState(0);
+  const cellWidth = gridWidth > 0 ? Math.floor((gridWidth - space.xs * 2) / 3) : undefined;
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       {visible ? (
-        <Animated.View entering={FadeIn.duration(180)} style={styles.scrim}>
+        <Animated.View entering={motion.scrimIn} style={styles.scrim}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
-          <Animated.View entering={SlideInDown.springify().damping(18)} style={{ paddingBottom: insets.bottom + space.sm, paddingHorizontal: space.sm }}>
+          <Animated.View entering={motion.sheetIn} style={{ paddingBottom: insets.bottom + space.sm, paddingHorizontal: space.sm }}>
             <Glass strong radius={radius.xl} style={styles.sheet}>
               <View style={styles.header}>
                 <View style={styles.headerTitle}>
@@ -54,7 +59,7 @@ export function HazardSheet({
               <Txt variant="caption" style={{ marginBottom: space.sm }}>
                 Drivers on this road hear it called out before they reach it.
               </Txt>
-              <View style={styles.grid}>
+              <View style={styles.grid} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>
                 {TYPES.map((t) => (
                   <Pressable
                     key={t}
@@ -63,7 +68,7 @@ export function HazardSheet({
                       haptics.warning();
                       onPick(t);
                     }}
-                    style={({ pressed }) => [styles.cell, pressed && { backgroundColor: 'rgba(255,181,71,0.18)', transform: [{ scale: 0.97 }] }]}>
+                    style={({ pressed }) => [styles.cell, { width: cellWidth }, pressed && { backgroundColor: 'rgba(255,181,71,0.18)', transform: [{ scale: 0.97 }] }]}>
                     <Txt variant="bodyStrong">{HAZARD_LABELS[t]}</Txt>
                     <Txt variant="caption" color={colors.textFaint} style={{ fontSize: 11 }}>
                       {HINTS[t]}
@@ -86,7 +91,6 @@ const styles = StyleSheet.create({
   headerTitle: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   cell: {
-    width: '31.8%',
     minHeight: 68,
     borderRadius: radius.md,
     padding: space.sm,
