@@ -81,6 +81,12 @@ export type HazardType =
   | 'spotter'
   | 'other';
 
+/** Public reports are shared with other drivers; personal ones stay on this phone. */
+export type HazardScope = 'public' | 'personal';
+/** A public report is unconfirmed until another driver (or the track owner) confirms it. */
+export type HazardStatus = 'unconfirmed' | 'confirmed';
+export type HazardVote = 'confirm' | 'clear';
+
 export interface Hazard {
   id: string;
   type: HazardType;
@@ -90,8 +96,20 @@ export interface Hazard {
   reportedAt: number;
   reportedBy?: string;
   confirmations: number;
+  /** "It's gone" votes from other drivers. */
+  denials: number;
   /** Epoch ms after which the hazard is no longer announced. */
   expiresAt: number;
+  scope: HazardScope;
+  status: HazardStatus;
+  /** Reported by you (on this phone or your account). */
+  mine: boolean;
+  /** Your answer when asked whether it is still there. */
+  myVote?: HazardVote | null;
+  /** Where you were when you reported it (public reports only). */
+  reportedFrom?: LngLat | null;
+  /** Server id once shared. */
+  remoteId?: string | null;
 }
 
 export interface Track {

@@ -1,4 +1,5 @@
 import { bearing as bearingOf, destination } from '@/core/geo';
+import { isUnconfirmed } from '@/core/hazardRules';
 import type { Gate, Hazard, LngLat } from '@/core/types';
 import { colors, hsl } from '@/theme';
 
@@ -89,15 +90,28 @@ function distanceApprox(a: LngLat, b: LngLat) {
   return Math.hypot(dx, dy);
 }
 
+/**
+ * How a hazard marker looks: unconfirmed public reports are faded with a
+ * "?", personal hazards get a white ring, confirmed ones are solid with "!".
+ */
+export function hazardLook(h: Hazard): { mark: '!' | '?'; opacity: number; stroke: string } {
+  if (isUnconfirmed(h)) return { mark: '?', opacity: 0.55, stroke: '#2A1700' };
+  if (h.scope === 'personal') return { mark: '!', opacity: 1, stroke: '#FFFFFF' };
+  return { mark: '!', opacity: 1, stroke: '#2A1700' };
+}
+
 export function hazardsFC(hazards: Hazard[]): FC {
   return {
     type: 'FeatureCollection',
-    features: hazards.map((h) => ({
-      type: 'Feature',
-      id: h.id,
-      properties: { id: h.id, type: h.type },
-      geometry: { type: 'Point', coordinates: h.coord },
-    })),
+    features: hazards.map((h) => {
+      const look = hazardLook(h);
+      return {
+        type: 'Feature',
+        id: h.id,
+        properties: { id: h.id, type: h.type, mark: look.mark, opacity: look.opacity, stroke: look.stroke },
+        geometry: { type: 'Point', coordinates: h.coord },
+      };
+    }),
   };
 }
 

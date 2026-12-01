@@ -16,6 +16,7 @@ import Mapbox, {
   UserTrackingMode,
   type LineLayerStyle,
 } from '@rnmapbox/maps';
+import { useLowPowerMode } from 'expo-battery';
 import { useImperativeHandle, useMemo, useRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
@@ -99,6 +100,12 @@ export function MapCanvas({
   const waypointShape = useMemo(() => waypointsFC(waypoints), [waypoints]);
   const ghostShape = useMemo(() => pointFC(ghost?.coord), [ghost]);
   const preset = resolveLight(light);
+  // Battery saver: with Low Power Mode on, drop the heaviest 3D extras.
+  const lowPower = useLowPowerMode();
+  const buildings = show3dBuildings && !lowPower;
+  // Relief shading needs its own terrain download; skip it while driving
+  // (the chase camera is low and close, so it adds little) and in Low Power Mode.
+  const hillshade = terrain && !chase && !lowPower;
 
   if (!hasMapbox) {
     return (
@@ -111,6 +118,7 @@ export function MapCanvas({
         waypoints={waypoints}
         onPress={onPress}
         onLongPress={onLongPress}
+        onHazardPress={onHazardPress}
         center={initialCenter}
         zoom={initialZoom}
         bottomInset={bottomInset}
@@ -142,12 +150,12 @@ export function MapCanvas({
             lightPreset: preset,
             theme: 'default',
             ...PALETTE,
-            show3dObjects: show3dBuildings,
-            show3dBuildings,
-            show3dFacades: show3dBuildings,
-            show3dLandmarks: show3dBuildings,
+            show3dObjects: buildings,
+            show3dBuildings: buildings,
+            show3dFacades: buildings,
+            show3dLandmarks: buildings,
             // Trees can hide the road from a low chase camera.
-            show3dTrees: show3dBuildings && !chase,
+            show3dTrees: buildings && !chase,
             showPointOfInterestLabels: !chase,
             showTransitLabels: false,
             showPedestrianRoads: false,
@@ -188,9 +196,11 @@ export function MapCanvas({
               <Terrain style={{ exaggeration: chase ? 1 : 1.2 }} />
             </RasterDemSource>
             {/* Mapbox recommends a separate DEM source for hillshade. */}
-            <RasterDemSource id="pn-dem-shade" url="mapbox://mapbox.mapbox-terrain-dem-v1" tileSize={514} maxZoomLevel={14}>
-              <HillshadeLayer id="pn-hillshade" slot="bottom" style={{ ...HILLSHADE[preset], hillshadeIlluminationAnchor: 'viewport' }} />
-            </RasterDemSource>
+            {hillshade ? (
+              <RasterDemSource id="pn-dem-shade" url="mapbox://mapbox.mapbox-terrain-dem-v1" tileSize={514} maxZoomLevel={14}>
+                <HillshadeLayer id="pn-hillshade" slot="bottom" style={{ ...HILLSHADE[preset], hillshadeIlluminationAnchor: 'viewport' }} />
+              </RasterDemSource>
+            ) : null}
           </>
         ) : null}
 
@@ -295,10 +305,17 @@ export function MapCanvas({
             const id = e.features[0]?.properties?.id;
             if (id) onHazardPress?.(String(id));
           }}>
+          {/* Unconfirmed reports are faded with a "?"; personal hazards have a white ring. */}
           <CircleLayer
             id="pn-hazard-halo"
             slot="top"
-            style={{ circleRadius: 16, circleColor: colors.warn, circleOpacity: 0.22, circleEmissiveStrength: 1, circlePitchAlignment: 'map' }}
+            style={{
+              circleRadius: 16,
+              circleColor: colors.warn,
+              circleOpacity: ['*', 0.22, ['get', 'opacity']],
+              circleEmissiveStrength: 1,
+              circlePitchAlignment: 'map',
+            }}
           />
           <CircleLayer
             id="pn-hazard-dot"
@@ -306,7 +323,9 @@ export function MapCanvas({
             style={{
               circleRadius: 8,
               circleColor: colors.warn,
-              circleStrokeColor: '#2A1700',
+              circleOpacity: ['get', 'opacity'],
+              circleStrokeColor: ['get', 'stroke'],
+              circleStrokeOpacity: ['get', 'opacity'],
               circleStrokeWidth: 2.5,
               circleEmissiveStrength: 1,
               circlePitchAlignment: 'map',
@@ -315,7 +334,14 @@ export function MapCanvas({
           <SymbolLayer
             id="pn-hazard-mark"
             slot="top"
-            style={{ textField: '!', textSize: 12, textColor: '#2A1700', textAllowOverlap: true, textEmissiveStrength: 1 }}
+            style={{
+              textField: ['get', 'mark'],
+              textSize: 12,
+              textColor: '#2A1700',
+              textOpacity: ['get', 'opacity'],
+              textAllowOverlap: true,
+              textEmissiveStrength: 1,
+            }}
           />
         </ShapeSource>
 

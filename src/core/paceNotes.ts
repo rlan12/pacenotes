@@ -167,8 +167,40 @@ export function roundCallDistance(meters: number): number {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Short label for the turn itself, e.g. "Left 4", "Hairpin right". */
-export function noteLabel(note: PaceNote): string {
+/**
+ * How corner grades are called:
+ * - standard: 1 is the tightest corner, 6 the fastest
+ * - reversed: 6 is the tightest, 1 the fastest
+ * - words:    flat, easy, medium, hard, tight, very tight
+ * Kinks, squares and hairpins are named the same way in every style.
+ */
+export type CalloutStyle = 'standard' | 'reversed' | 'words';
+
+export const CALLOUT_STYLES: { value: CalloutStyle; label: string; hint: string }[] = [
+  { value: 'standard', label: '1–6', hint: '1 is the tightest corner, 6 the fastest' },
+  { value: 'reversed', label: '6–1', hint: '6 is the tightest corner, 1 the fastest' },
+  { value: 'words', label: 'Words', hint: 'Flat, easy, medium, hard, tight, very tight' },
+];
+
+/** Word for each numbered grade, fastest to tightest. */
+export const GRADE_WORDS: Record<1 | 2 | 3 | 4 | 5 | 6, string> = {
+  6: 'flat',
+  5: 'easy',
+  4: 'medium',
+  3: 'hard',
+  2: 'tight',
+  1: 'very tight',
+};
+
+/** How a numbered grade is said in the chosen style ("4", "3" or "medium"). */
+export function gradeName(grade: 1 | 2 | 3 | 4 | 5 | 6, style: CalloutStyle = 'standard'): string {
+  if (style === 'reversed') return String(7 - grade);
+  if (style === 'words') return GRADE_WORDS[grade];
+  return String(grade);
+}
+
+/** Short label for the turn itself, e.g. "Left 4", "Left medium", "Hairpin right". */
+export function noteLabel(note: PaceNote, style: CalloutStyle = 'standard'): string {
   const dir = note.direction;
   switch (note.grade) {
     case 'hairpin':
@@ -178,13 +210,13 @@ export function noteLabel(note: PaceNote): string {
     case 'kink':
       return `Kink ${dir}`;
     default:
-      return `${cap(dir)} ${note.grade}`;
+      return `${cap(dir)} ${gradeName(note.grade, style)}`;
   }
 }
 
 /** Full spoken form of a note, without the trailing distance. */
-export function noteSpeech(note: PaceNote): string {
-  const parts = [noteLabel(note), ...note.modifiers];
+export function noteSpeech(note: PaceNote, style: CalloutStyle = 'standard'): string {
+  const parts = [noteLabel(note, style), ...note.modifiers];
   return parts.join(' ');
 }
 

@@ -1,23 +1,29 @@
 import { router } from 'expo-router';
-import { LocateFixed, Moon, Plus, Sun, Sunrise, Sunset, TriangleAlert } from 'lucide-react-native';
+import { LocateFixed, MapPin, Moon, Plus, Sun, Sunrise, Sunset, TriangleAlert } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glass } from '@/components/Glass';
+import { HazardCard } from '@/components/HazardCard';
 import { HazardSheet } from '@/components/HazardSheet';
 import { MapCanvas } from '@/components/map/MapCanvas';
 import { resolveLight, type MapHandle } from '@/components/map/types';
-import { Button, IconButton } from '@/components/Pressables';
+import { Button, Chip, IconButton } from '@/components/Pressables';
 import { TAB_BAR_HEIGHT } from '@/components/TabBar';
 import { TrackCard } from '@/components/TrackCard';
 import { Txt } from '@/components/Txt';
+import { checkPublicReport, findDuplicate, reportBlockMessage, visibleHazards } from '@/core/hazardRules';
 import { newHazard } from '@/core/track';
-import type { HazardType, LngLat } from '@/core/types';
+import type { HazardScope, HazardType, LngLat } from '@/core/types';
+import { useHazardArea } from '@/hooks/useHazardArea';
+import { useSession } from '@/hooks/useSession';
+import { hasBackend } from '@/services/config';
+import { answerHazard, deleteHazard } from '@/services/hazards';
 import { newId } from '@/services/ids';
 import { currentPosition, ensureForegroundPermission } from '@/services/location';
-import { activeHazards, leaderboard, useApp, type MapLight } from '@/state/store';
+import { hazardPrefs, leaderboard, useApp, type MapLight } from '@/state/store';
 import { colors, space } from '@/theme';
 
 const LIGHT_CYCLE: MapLight[] = ['auto', 'day', 'dusk', 'night', 'dawn'];
@@ -33,12 +39,21 @@ export default function ExploreScreen() {
   const settings = useApp((s) => s.settings);
   const updateSettings = useApp((s) => s.updateSettings);
   const addHazard = useApp((s) => s.addHazard);
+  const logReport = useApp((s) => s.logReport);
+  const { user } = useSession();
   const [selected, setSelected] = useState<string | null>(null);
   const [hazardAt, setHazardAt] = useState<LngLat | null>(null);
+  // Why "for everyone" isn't available for the spot being reported, once known.
+  const [publicBlock, setPublicBlock] = useState<string | null>(null);
+  const [openHazard, setOpenHazard] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [userPos, setUserPos] = useState<LngLat | null>(null);
 
   const tracks = useMemo(() => Object.values(tracksById).sort((a, b) => b.updatedAt - a.updatedAt), [tracksById]);
-  const live = useMemo(() => activeHazards(hazards), [hazards]);
+  const prefs = useMemo(() => hazardPrefs(settings), [settings]);
+  const live = useMemo(() => visibleHazards(hazards, prefs), [hazards, prefs]);
+  const shownHazard = openHazard ? hazards.find((h) => h.id === openHazard) : undefined;
+  useHazardArea(userPos, 25_000);
   const routes = useMemo(
     () => tracks.map((t) => ({ id: t.id, coords: t.route, hue: t.hue, active: !selected || selected === t.id })),
     [tracks, selected],
@@ -64,12 +79,61 @@ export default function ExploreScreen() {
     if (selectedTrack) map.current?.fitTo(selectedTrack.route, { bottom: bottomInset + 20, top: insets.top + 100 });
   }, [selectedTrack, bottomInset, insets.top]);
 
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
   const resolved = resolveLight(settings.mapLight);
   const LightIcon = LIGHT_ICON[resolved];
 
-  const pickHazard = (type: HazardType) => {
-    if (hazardAt) addHazard(newHazard(newId(), type, hazardAt, { reportedBy: settings.driverName }));
+  /** Long-press: open the sheet, then work out whether a public report is allowed here. */
+  const startReport = async (at: LngLat) => {
+    setHazardAt(at);
+    setOpenHazard(null);
+    setPublicBlock(null);
+    const from = await currentPosition();
+    if (from) setUserPos(from);
+    setPublicBlock(reportBlockMessage(checkPublicReport({ at, from, log: useApp.getState().reportLog })));
+  };
+
+  const pickHazard = async (type: HazardType, scope: HazardScope) => {
+    const at = hazardAt;
     setHazardAt(null);
+    if (!at) return;
+    if (scope === 'personal') {
+      addHazard(newHazard(newId(), type, at, { reportedBy: settings.driverName }));
+      setToast('Saved just for you');
+      return;
+    }
+    // Check again: time has passed and you may have moved since the long-press.
+    const from = await currentPosition();
+    const check = checkPublicReport({ at, from, log: useApp.getState().reportLog });
+    if (!check.ok) {
+      setToast(reportBlockMessage(check));
+      return;
+    }
+    const dup = findDuplicate(useApp.getState().hazards, type, at);
+    if (dup) {
+      if (dup.mine) setToast('You already reported this');
+      else {
+        answerHazard(dup, 'confirm', { share: true });
+        setToast('Already reported · you confirmed it');
+      }
+      return;
+    }
+    addHazard(
+      newHazard(newId(), type, at, { scope: 'public', status: 'unconfirmed', reportedFrom: from, reportedBy: settings.driverName }),
+    );
+    logReport();
+    setToast(
+      !hasBackend
+        ? 'Saved on this phone · sharing needs accounts switched on'
+        : user
+          ? 'Reported · others hear it once someone confirms it'
+          : 'Saved · sign in to share it with other drivers',
+    );
   };
 
   return (
@@ -86,8 +150,12 @@ export default function ExploreScreen() {
         hazards={live}
         bottomInset={bottomInset}
         onRoutePress={(id) => setSelected(id)}
-        onPress={() => setSelected(null)}
-        onLongPress={(c) => setHazardAt(c)}
+        onPress={() => {
+          setSelected(null);
+          setOpenHazard(null);
+        }}
+        onLongPress={(c) => void startReport(c)}
+        onHazardPress={(id) => setOpenHazard(id)}
       />
 
       {/* Header */}
@@ -168,11 +236,35 @@ export default function ExploreScreen() {
           </Animated.View>
         )}
         <Txt variant="caption" align="center" color={colors.textFaint} style={styles.hint}>
-          Long-press the map to report a hazard
+          Long-press the map to report a hazard · tap one for details
         </Txt>
       </View>
 
-      <HazardSheet visible={!!hazardAt} onClose={() => setHazardAt(null)} onPick={pickHazard} />
+      {toast ? (
+        <Animated.View entering={FadeIn} exiting={FadeOut} style={[styles.toast, { top: insets.top + 76 }]} pointerEvents="none">
+          <Chip label={toast} color={colors.warn} icon={MapPin} />
+        </Animated.View>
+      ) : null}
+
+      {shownHazard ? (
+        <View style={[styles.hazardCard, { bottom: TAB_BAR_HEIGHT + Math.max(insets.bottom, space.sm) + space.sm }]}>
+          <HazardCard
+            hazard={shownHazard}
+            onClose={() => setOpenHazard(null)}
+            onVote={(vote) => {
+              answerHazard(shownHazard, vote, { share: true });
+              setToast(vote === 'confirm' ? 'Thanks · confirmed' : 'Thanks · hidden for you');
+              setOpenHazard(null);
+            }}
+            onDelete={() => {
+              deleteHazard(shownHazard);
+              setOpenHazard(null);
+            }}
+          />
+        </View>
+      ) : null}
+
+      <HazardSheet visible={!!hazardAt} onClose={() => setHazardAt(null)} onPick={pickHazard} publicBlock={publicBlock} />
     </View>
   );
 }
@@ -186,4 +278,7 @@ const styles = StyleSheet.create({
   bottom: { position: 'absolute', left: 0, right: 0 },
   empty: { padding: space.md, gap: space.xs },
   hint: { marginTop: space.xs, fontSize: 11 },
+  // Leaves room for the map buttons on the right.
+  toast: { position: 'absolute', left: space.md, right: 84, alignItems: 'flex-start' },
+  hazardCard: { position: 'absolute', left: space.md, right: space.md },
 });

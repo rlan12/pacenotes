@@ -3,11 +3,12 @@ export type Units = 'metric' | 'imperial';
 /** 83456 → "1:23.45"; 9456 → "9.45". */
 export function formatTime(ms: number, decimals = 2): string {
   if (!Number.isFinite(ms) || ms < 0) return '--:--';
-  const totalSeconds = ms / 1000;
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds - minutes * 60;
+  // Count whole display units (e.g. hundredths) in integers, so 2030 ms is
+  // "2.03" rather than "2.02" from floating-point rounding.
   const factor = 10 ** decimals;
-  const s = (Math.floor(seconds * factor) / factor).toFixed(decimals);
+  const units = Math.floor((ms * factor) / 1000 + 1e-9);
+  const minutes = Math.floor(units / (60 * factor));
+  const s = ((units - minutes * 60 * factor) / factor).toFixed(decimals);
   if (minutes === 0) return s;
   return `${minutes}:${s.padStart(decimals > 0 ? decimals + 3 : 2, '0')}`;
 }

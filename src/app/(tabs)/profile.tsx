@@ -3,19 +3,23 @@ import { router } from 'expo-router';
 import { BadgeDollarSign, ChevronRight, Minus, Plus, ShieldCheck } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glass } from '@/components/Glass';
 import { Backdrop } from '@/components/Graphics';
 import { IconButton, Segmented } from '@/components/Pressables';
+import { Slider } from '@/components/Slider';
 import { TAB_BAR_HEIGHT } from '@/components/TabBar';
 import { Toggle } from '@/components/Toggle';
 import { Txt } from '@/components/Txt';
 import { PARTNER_PROGRAM } from '@/core/affiliate';
+import { CALLOUT_STYLES, noteSpeech, type CalloutStyle } from '@/core/paceNotes';
 import { samplePass } from '@/core/shapes';
-import { createTrack } from '@/core/track';
-import type { LngLat } from '@/core/types';
+import { pointAlong, cumulativeDistances } from '@/core/geo';
+import { createTrack, newHazard } from '@/core/track';
+import type { LngLat, PaceNote } from '@/core/types';
+import { musicControlSupported } from '@/services/audioMode';
 import { hasBackend, hasMapbox } from '@/services/config';
 import { haptics } from '@/services/haptics';
 import { newId } from '@/services/ids';
@@ -23,8 +27,28 @@ import { currentPosition } from '@/services/location';
 import { useSession } from '@/hooks/useSession';
 import { signOut } from '@/services/partners';
 import { speech } from '@/services/speech';
-import { useApp, type MapLight } from '@/state/store';
+import { useApp, type MapLight, type MusicMode } from '@/state/store';
 import { colors, radius, space } from '@/theme';
+
+const SAMPLE_NOTE: PaceNote = {
+  id: 'sample',
+  distance: 0,
+  endDistance: 60,
+  direction: 'left',
+  grade: 4,
+  modifiers: ['tightens'],
+  angle: 80,
+  minRadius: 60,
+};
+
+/** "Left 4 tightens, 100, into hairpin right" in the chosen style. */
+const sampleCall = (style: CalloutStyle) => `${noteSpeech(SAMPLE_NOTE, style)}, 100, into hairpin right`;
+
+const MUSIC_HINTS: Record<MusicMode, string> = {
+  duck: 'Music gets quieter while a callout plays, then comes back',
+  mix: 'Music keeps playing at full volume under the callouts',
+  pause: 'Music pauses for each callout, then resumes',
+};
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -32,6 +56,8 @@ export default function ProfileScreen() {
   const agreement = useApp((s) => s.agreement);
   const update = useApp((s) => s.updateSettings);
   const saveTrack = useApp((s) => s.saveTrack);
+  const addHazard = useApp((s) => s.addHazard);
+  const latestTrack = useApp((s) => Object.values(s.tracks).sort((a, b) => b.updatedAt - a.updatedAt)[0]);
   const resetAll = useApp((s) => s.resetAll);
   const useStore = useApp;
   const { user } = useSession();
@@ -53,6 +79,25 @@ export default function ProfileScreen() {
     );
     haptics.success();
     router.push(`/track/${id}`);
+  };
+
+  /** Pretend another driver reported a pothole on your latest track, to try verification. */
+  const addTestReport = () => {
+    if (!latestTrack) return;
+    const cum = cumulativeDistances(latestTrack.route);
+    const at = pointAlong(latestTrack.route, cum, latestTrack.lengthMeters * (0.25 + Math.random() * 0.5));
+    addHazard(
+      newHazard(newId(), 'pothole', at, {
+        scope: 'public',
+        status: 'unconfirmed',
+        mine: false,
+        reportedBy: 'Test driver',
+        trackId: latestTrack.id,
+        note: 'Test report added from Developer settings',
+      }),
+    );
+    haptics.success();
+    Alert.alert('Test report added', `An unconfirmed pothole from "Test driver" is on ${latestTrack.name}. Simulate the track to hear it and answer "Still there?".`);
   };
 
   const confirm = (title: string, body: string, action: () => void) => {
@@ -90,6 +135,17 @@ export default function ProfileScreen() {
           <Row label="Voice callouts" detail="Uses the phone's built-in voice">
             <Toggle value={settings.voiceEnabled} onChange={(voiceEnabled) => update({ voiceEnabled })} accessibilityLabel="Voice callouts" />
           </Row>
+          <View style={{ gap: space.xs }}>
+            <Row label="Callout style" detail={CALLOUT_STYLES.find((c) => c.value === settings.calloutStyle)?.hint} />
+            <Segmented<CalloutStyle>
+              options={CALLOUT_STYLES.map(({ value, label }) => ({ value, label }))}
+              value={settings.calloutStyle}
+              onChange={(calloutStyle) => {
+                update({ calloutStyle });
+                speech.say(sampleCall(calloutStyle), true);
+              }}
+            />
+          </View>
           <Row label="Call distances" detail='Adds "100", "200" between corners'>
             <Toggle value={settings.callDistances} onChange={(callDistances) => update({ callDistances })} accessibilityLabel="Call distances" />
           </Row>
@@ -102,11 +158,78 @@ export default function ProfileScreen() {
               <IconButton icon={Plus} size={34} accessibilityLabel="Call earlier" onPress={() => update({ leadSeconds: Math.min(8, settings.leadSeconds + 0.5) })} />
             </View>
           </Row>
-          <Pressable onPress={() => speech.say('Left 4 tightens, 100, into hairpin right', true)} style={styles.link} accessibilityRole="button">
+          <Pressable onPress={() => speech.say(sampleCall(settings.calloutStyle), true)} style={styles.link} accessibilityRole="button">
             <Txt variant="bodyStrong" color={colors.accent}>
               Play a sample call
             </Txt>
           </Pressable>
+        </Section>
+
+        <Section title="Music & volume" delay={110}>
+          {Platform.OS !== 'android' ? (
+            <View style={{ gap: space.xs }}>
+              <Row label="Music during callouts" detail={MUSIC_HINTS[settings.musicMode]} />
+              <Segmented<MusicMode>
+                options={[
+                  { value: 'duck', label: 'Lower' },
+                  { value: 'mix', label: 'Keep' },
+                  { value: 'pause', label: 'Pause' },
+                ]}
+                value={settings.musicMode}
+                onChange={(musicMode) => update({ musicMode })}
+              />
+            </View>
+          ) : (
+            <Row label="Music during callouts" detail="On Android, music from other apps keeps playing at full volume under the callouts" />
+          )}
+          <View>
+            <Row label="Callout volume" detail="Lower it to hear more of your music">
+              <Txt variant="mono" color={colors.textDim}>
+                {Math.round(settings.calloutVolume * 100)}%
+              </Txt>
+            </Row>
+            <Slider
+              value={settings.calloutVolume}
+              min={0.2}
+              max={1}
+              step={0.05}
+              accessibilityLabel="Callout volume"
+              onCommit={(calloutVolume) => {
+                update({ calloutVolume });
+                speech.configure({ volume: calloutVolume });
+                speech.say(noteSpeech(SAMPLE_NOTE, settings.calloutStyle), true);
+              }}
+            />
+          </View>
+          {!musicControlSupported && Platform.OS !== 'android' ? (
+            <Txt variant="caption" style={{ fontSize: 12 }}>
+              Music settings apply on iPhone.
+            </Txt>
+          ) : null}
+        </Section>
+
+        <Section title="Hazards" delay={130}>
+          <Row label="Show unconfirmed hazards" detail="Reports from other drivers that nobody has confirmed yet">
+            <Toggle
+              value={settings.showUnconfirmedHazards}
+              onChange={(showUnconfirmedHazards) => update({ showUnconfirmedHazards })}
+              accessibilityLabel="Show unconfirmed hazards"
+            />
+          </Row>
+          {settings.showUnconfirmedHazards ? (
+            <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)}>
+              <Row label="Speak unconfirmed hazards" detail='Called out as "Possible pothole"'>
+                <Toggle
+                  value={settings.speakUnconfirmedHazards}
+                  onChange={(speakUnconfirmedHazards) => update({ speakUnconfirmedHazards })}
+                  accessibilityLabel="Speak unconfirmed hazards"
+                />
+              </Row>
+            </Animated.View>
+          ) : null}
+          <Txt variant="caption" style={{ fontSize: 12 }}>
+            Confirmed hazards, your own reports and your personal hazards are always shown and called out.
+          </Txt>
         </Section>
 
         <Section title="Units" delay={140}>
@@ -197,6 +320,13 @@ export default function ProfileScreen() {
               Add a sample track near me
             </Txt>
           </Pressable>
+          {latestTrack ? (
+            <Pressable onPress={addTestReport} style={styles.link} accessibilityRole="button">
+              <Txt variant="bodyStrong" color={colors.accent}>
+                Add a test hazard report from another driver
+              </Txt>
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={() => confirm('Erase everything?', 'Tracks, runs, hazards and settings on this device will be deleted.', resetAll)}
             style={styles.link}

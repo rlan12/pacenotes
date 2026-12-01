@@ -4,12 +4,18 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { chooseAttribution, normalizeCode, type Attribution, type AttributionSource } from '@/core/affiliate';
 import type { Units } from '@/core/format';
-import type { Hazard, Run, Track } from '@/core/types';
+import { applyVote, normalizeHazard, pruneReportLog, type HazardPrefs } from '@/core/hazardRules';
+import type { CalloutStyle } from '@/core/paceNotes';
+import type { Hazard, HazardVote, Run, Track } from '@/core/types';
+
+import { throttledStorage } from './storage';
 
 /** Bump when the safety agreement text changes; users must accept again. */
 export const AGREEMENT_VERSION = 1;
 
 export type MapLight = 'auto' | 'dawn' | 'day' | 'dusk' | 'night';
+/** What happens to music from other apps (Spotify, etc.) while a callout plays. */
+export type MusicMode = 'duck' | 'mix' | 'pause';
 
 export interface Settings {
   driverName: string;
@@ -19,6 +25,15 @@ export interface Settings {
   /** Seconds of warning before each corner. */
   leadSeconds: number;
   voiceRate: number;
+  /** Numbers (1 = tightest), reversed numbers (6 = tightest) or words. */
+  calloutStyle: CalloutStyle;
+  musicMode: MusicMode;
+  /** Callout loudness, 0.2–1. Lower keeps more of your music audible. */
+  calloutVolume: number;
+  /** Show other drivers' reports that nobody has confirmed yet. */
+  showUnconfirmedHazards: boolean;
+  /** Call out those unconfirmed reports ("Possible pothole"). */
+  speakUnconfirmedHazards: boolean;
   mapLight: MapLight;
   show3dBuildings: boolean;
   terrain: boolean;
@@ -38,6 +53,8 @@ interface AppState {
   tracks: Record<string, Track>;
   runs: Run[];
   hazards: Hazard[];
+  /** Times of your recent public hazard reports, for rate limiting. */
+  reportLog: number[];
   /** Partner referral captured from a link or typed code, until it is claimed. */
   referral: Attribution | null;
   /** What the server said when the referral was last claimed, and for which account. */
@@ -52,6 +69,12 @@ interface AppState {
   addHazard: (hazard: Hazard) => void;
   confirmHazard: (id: string, extendMs?: number) => void;
   removeHazard: (id: string) => void;
+  updateHazard: (id: string, patch: Partial<Hazard>) => void;
+  /** Records your "Still there?" answer; may remove the hazard. */
+  voteHazard: (id: string, vote: HazardVote) => void;
+  logReport: (at?: number) => void;
+  /** Replaces shared hazards inside an area with what the server returned. */
+  mergeRemoteHazards: (remote: Hazard[], inArea: (h: Hazard) => boolean) => void;
   resetAll: () => void;
   captureReferral: (raw: string, source: AttributionSource) => string | null;
   setReferralClaim: (claim: AppState['referralClaim']) => void;
@@ -64,6 +87,11 @@ const defaultSettings: Settings = {
   callDistances: true,
   leadSeconds: 4,
   voiceRate: 1.05,
+  calloutStyle: 'standard',
+  musicMode: 'duck',
+  calloutVolume: 1,
+  showUnconfirmedHazards: true,
+  speakUnconfirmedHazards: true,
   mapLight: 'auto',
   show3dBuildings: true,
   terrain: true,
@@ -79,6 +107,7 @@ export const useApp = create<AppState>()(
       tracks: {},
       runs: [],
       hazards: [],
+      reportLog: [],
       referral: null,
       referralClaim: null,
 
@@ -101,7 +130,33 @@ export const useApp = create<AppState>()(
           ),
         })),
       removeHazard: (id) => set((s) => ({ hazards: s.hazards.filter((h) => h.id !== id) })),
-      resetAll: () => set({ agreement: null, settings: defaultSettings, tracks: {}, runs: [], hazards: [], referral: null, referralClaim: null }),
+      updateHazard: (id, patch) => set((s) => ({ hazards: s.hazards.map((h) => (h.id === id ? { ...h, ...patch } : h)) })),
+      voteHazard: (id, vote) =>
+        set((s) => ({
+          hazards: s.hazards.flatMap((h) => {
+            if (h.id !== id) return [h];
+            const next = applyVote(h, vote);
+            return next ? [next] : [];
+          }),
+        })),
+      logReport: (at = Date.now()) => set((s) => ({ reportLog: [...pruneReportLog(s.reportLog, at), at] })),
+      mergeRemoteHazards: (remote, inArea) =>
+        set((s) => {
+          const byRemote = new Map(remote.map((h) => [h.remoteId, h]));
+          const kept: Hazard[] = [];
+          for (const h of s.hazards) {
+            if (!h.remoteId) kept.push(h);
+            else if (byRemote.has(h.remoteId)) {
+              // Keep the local id (and anything the server doesn't know).
+              kept.push({ ...h, ...byRemote.get(h.remoteId)!, id: h.id });
+              byRemote.delete(h.remoteId);
+            } else if (!inArea(h)) kept.push(h);
+            // Shared hazards in the area the server no longer returns were removed or expired.
+          }
+          return { hazards: [...byRemote.values(), ...kept] };
+        }),
+      resetAll: () =>
+        set({ agreement: null, settings: defaultSettings, tracks: {}, runs: [], hazards: [], reportLog: [], referral: null, referralClaim: null }),
       captureReferral: (raw, source) => {
         const code = normalizeCode(raw);
         if (!code) return null;
@@ -117,19 +172,28 @@ export const useApp = create<AppState>()(
     {
       name: 'pacenote-v1',
       version: 1,
-      storage: createJSONStorage(() => AsyncStorage),
-      partialize: ({ agreement, settings, tracks, runs, hazards, referral, referralClaim }) => ({
+      // Writes are batched (see storage.ts) so typing or quick taps don't
+      // rewrite every track and run to disk each time.
+      storage: createJSONStorage(() => throttledStorage(AsyncStorage)),
+      partialize: ({ agreement, settings, tracks, runs, hazards, reportLog, referral, referralClaim }) => ({
         agreement,
         settings,
         tracks,
         runs,
         hazards,
+        reportLog,
         referral,
         referralClaim,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AppState>;
-        return { ...current, ...p, settings: { ...defaultSettings, ...(p.settings ?? {}) } };
+        return {
+          ...current,
+          ...p,
+          settings: { ...defaultSettings, ...(p.settings ?? {}) },
+          hazards: (p.hazards ?? []).map(normalizeHazard),
+          reportLog: p.reportLog ?? [],
+        };
       },
       onRehydrateStorage: () => () => {
         useApp.setState({ hydrated: true });
@@ -175,4 +239,8 @@ export function personalBest(runs: Run[], trackId: string, driver: string, inclu
 
 export function activeHazards(hazards: Hazard[], now = Date.now()): Hazard[] {
   return hazards.filter((h) => h.expiresAt > now);
+}
+
+export function hazardPrefs(settings: Settings): HazardPrefs {
+  return { showUnconfirmed: settings.showUnconfirmedHazards, speakUnconfirmed: settings.speakUnconfirmedHazards };
 }

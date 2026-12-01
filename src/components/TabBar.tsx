@@ -83,8 +83,9 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
 
 function BuildButton() {
   const press = useSharedValue(0);
+  // Sits in the middle of the bar; dips slightly and turns when pressed.
   const style = useAnimatedStyle(() => ({
-    transform: [{ translateY: -10 + press.value * 4 }, { scale: 1 - press.value * 0.06 }, { rotate: `${press.value * 45}deg` }],
+    transform: [{ translateY: press.value * 2 }, { scale: 1 - press.value * 0.06 }, { rotate: `${press.value * 45}deg` }],
   }));
   return (
     <View style={styles.item}>
@@ -116,15 +117,15 @@ const styles = StyleSheet.create({
   item: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, height: '100%' },
   light: { position: 'absolute', top: 0, left: 0, width: 44, alignItems: 'center' },
   lightBar: { width: 28, height: 3, borderRadius: 2, backgroundColor: colors.accent },
-  build: { width: 56, height: 56, borderRadius: 20 },
-  buildFill: { flex: 1, borderRadius: 20, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  build: { width: 52, height: 52, borderRadius: 18 },
+  buildFill: { flex: 1, borderRadius: 18, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   buildBevel: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    borderRadius: 20,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.35)',
     borderBottomColor: 'rgba(0,0,0,0.3)',

@@ -6,6 +6,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+import { AudioSync } from '@/components/AudioSync';
+import { HazardSync } from '@/components/HazardSync';
 import { ReferralSync } from '@/components/ReferralSync';
 import { hasValidAgreement, useApp } from '@/state/store';
 import { colors } from '@/theme';
@@ -40,6 +42,8 @@ export default function RootLayout() {
     <ThemeProvider value={theme}>
       <StatusBar style="light" />
       <ReferralSync />
+      <AudioSync />
+      {agreed ? <HazardSync /> : null}
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'fade_from_bottom' }}>
         {/* Partner links store their code even before the agreement is accepted. */}
         <Stack.Screen name="r/[code]" options={{ animation: 'none' }} />
