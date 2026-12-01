@@ -91,7 +91,12 @@ export function newHazard(
     coord,
     reportedAt: now,
     confirmations: 1,
+    denials: 0,
     expiresAt: now + HAZARD_TTL_HOURS[type] * 3_600_000,
+    // Personal unless stated otherwise: only on this phone, never shared.
+    scope: 'personal',
+    status: 'confirmed',
+    mine: true,
     ...extra,
   };
 }

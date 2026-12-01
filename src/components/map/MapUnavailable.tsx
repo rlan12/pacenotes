@@ -1,13 +1,13 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Circle, G, Line, Path, Polygon } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Polygon, Text as SvgText } from 'react-native-svg';
 
 import type { Gate, Hazard, LngLat } from '@/core/types';
 import { colors, hsl } from '@/theme';
 
 import { Txt } from '../Txt';
-import { chevronFC, gateColor } from './features';
+import { chevronFC, gateColor, hazardLook } from './features';
 import type { MapCar, MapRoute } from './types';
 
 type Props = {
@@ -19,6 +19,7 @@ type Props = {
   car?: MapCar | null;
   onPress?: (coord: LngLat) => void;
   onLongPress?: (coord: LngLat) => void;
+  onHazardPress?: (hazardId: string) => void;
   center?: LngLat;
   zoom?: number;
   bottomInset?: number;
@@ -33,7 +34,21 @@ const invMercY = (y: number) => (Math.atan(Math.exp(y)) * 360) / Math.PI - 90;
  * configured. It draws the same data as the 3D map so screens stay usable,
  * and maps taps back to coordinates so the builder works.
  */
-export function MapUnavailable({ style, routes, gates, hazards, waypoints, car, onPress, onLongPress, center = [-105, 39.7], zoom = 14, bottomInset = 0, fixedView = false }: Props) {
+export function MapUnavailable({
+  style,
+  routes,
+  gates,
+  hazards,
+  waypoints,
+  car,
+  onPress,
+  onLongPress,
+  onHazardPress,
+  center = [-105, 39.7],
+  zoom = 14,
+  bottomInset = 0,
+  fixedView = false,
+}: Props) {
   const [size, setSize] = useState({ w: 390, h: 800 });
 
   const view = useMemo(() => {
@@ -98,17 +113,30 @@ export function MapUnavailable({ style, routes, gates, hazards, waypoints, car, 
   const fire = (cb?: (c: LngLat) => void) => {
     if (cb && pressAt.current) cb(pressAt.current);
   };
+  // A tap on (or very near) a hazard opens it instead of tapping the map.
+  const tap = () => {
+    const at = pressAt.current;
+    if (at && onHazardPress) {
+      const [px, py] = view.toPx(at);
+      const hit = hazards.find((h) => {
+        const [x, y] = view.toPx(h.coord);
+        return Math.hypot(x - px, y - py) < 22;
+      });
+      if (hit) return onHazardPress(hit.id);
+    }
+    fire(onPress);
+  };
 
   return (
     <View style={[styles.fill, style]} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       <LinearGradient colors={['#0B1220', '#070A11', '#05070B']} style={StyleSheet.absoluteFill} />
       <Pressable
         style={StyleSheet.absoluteFill}
-        disabled={!onPress && !onLongPress}
+        disabled={!onPress && !onLongPress && !onHazardPress}
         onPressIn={(e) => {
           pressAt.current = locate(e);
         }}
-        onPress={() => fire(onPress)}
+        onPress={tap}
         onLongPress={() => fire(onLongPress)}>
         <Svg width={size.w} height={size.h}>
           <G opacity={0.5}>
@@ -138,10 +166,14 @@ export function MapUnavailable({ style, routes, gates, hazards, waypoints, car, 
           })}
           {hazards.map((h) => {
             const [x, y] = view.toPx(h.coord);
+            const look = hazardLook(h);
             return (
-              <G key={h.id}>
+              <G key={h.id} opacity={look.opacity}>
                 <Circle cx={x} cy={y} r={14} fill={colors.warn} opacity={0.22} />
-                <Circle cx={x} cy={y} r={7} fill={colors.warn} stroke="#2A1700" strokeWidth={2} />
+                <Circle cx={x} cy={y} r={8} fill={colors.warn} stroke={look.stroke} strokeWidth={2} />
+                <SvgText x={x} y={y + 4} fontSize={11} fontWeight="bold" fill="#2A1700" textAnchor="middle">
+                  {look.mark}
+                </SvgText>
               </G>
             );
           })}

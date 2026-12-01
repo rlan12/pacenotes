@@ -15,8 +15,9 @@ import { Button, Chip, IconButton } from '@/components/Pressables';
 import { Track3D } from '@/components/Track3D';
 import { Txt } from '@/components/Txt';
 import { formatDistance, formatRelative, formatSpeed, formatTime } from '@/core/format';
+import { visibleHazards } from '@/core/hazardRules';
 import { trackStats } from '@/core/paceNotes';
-import { activeHazards, leaderboard, useApp } from '@/state/store';
+import { hazardPrefs, leaderboard, useApp } from '@/state/store';
 import { colors, hsl, radius, space } from '@/theme';
 
 export default function TrackScreen() {
@@ -33,7 +34,8 @@ export default function TrackScreen() {
   const board = useMemo(() => (track ? leaderboard(runs, track.id, settings.driverName) : []), [runs, track, settings.driverName]);
   const mine = useMemo(() => runs.filter((r) => r.trackId === id).slice(0, 8), [runs, id]);
   const stats = useMemo(() => (track ? trackStats(track.notes, track.lengthMeters) : null), [track]);
-  const live = useMemo(() => activeHazards(hazards), [hazards]);
+  const prefs = useMemo(() => hazardPrefs(settings), [settings]);
+  const live = useMemo(() => visibleHazards(hazards, prefs), [hazards, prefs]);
 
   if (!track || !stats) {
     return (
@@ -169,7 +171,7 @@ export default function TrackScreen() {
 
         <Animated.View entering={FadeInDown.duration(600).delay(500)} style={styles.section}>
           <SectionTitle title="Pace notes" detail={`${track.notes.length} calls`} />
-          <PaceNoteList notes={track.notes} units={settings.units} />
+          <PaceNoteList notes={track.notes} units={settings.units} style={settings.calloutStyle} />
         </Animated.View>
       </ScrollView>
 

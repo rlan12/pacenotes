@@ -7,6 +7,7 @@ import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut } from 'react-native-re
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CalloutBanner, DeltaChip, ProgressRail, SectorChips, SpeedReadout, Stopwatch } from '@/components/drive/Hud';
+import { StillTherePrompt } from '@/components/drive/StillTherePrompt';
 import { Glass } from '@/components/Glass';
 import { MapCanvas } from '@/components/map/MapCanvas';
 import type { MapCar } from '@/components/map/types';
@@ -14,16 +15,19 @@ import { Button, Chip, HoldToConfirm, IconButton, Segmented } from '@/components
 import { Txt } from '@/components/Txt';
 import { CalloutEngine, type Callout } from '@/core/callouts';
 import { formatDelta, formatDistance, formatSpeed, formatTime } from '@/core/format';
-import { bearing, bearingAlong, cumulativeDistances, haversine, pointAlong } from '@/core/geo';
+import { bbox, bearing, bearingAlong, cumulativeDistances, haversine, pointAlong } from '@/core/geo';
+import { checkPublicReport, findDuplicate, reportBlockMessage, spokenHazards, stillTherePrompt, visibleHazards } from '@/core/hazardRules';
 import { simulateDrive } from '@/core/simulate';
 import { buildReferenceProfile, progressAtTime, RunTimer, type RunOutcome, type TimerEvent } from '@/core/timing';
 import { newHazard } from '@/core/track';
-import type { Fix, Run } from '@/core/types';
+import type { Fix, Hazard, LngLat, Run } from '@/core/types';
+import { useHazardArea } from '@/hooks/useHazardArea';
+import { answerHazard } from '@/services/hazards';
 import { haptics } from '@/services/haptics';
 import { newId } from '@/services/ids';
 import { useFixStream } from '@/services/location';
 import { speech } from '@/services/speech';
-import { activeHazards, personalBest, useApp } from '@/state/store';
+import { hazardPrefs, personalBest, useApp } from '@/state/store';
 import { colors, radius, space } from '@/theme';
 import { motion } from '@/theme/motion';
 
@@ -47,6 +51,7 @@ export default function DriveScreen() {
   const updateSettings = useApp((s) => s.updateSettings);
   const addRun = useApp((s) => s.addRun);
   const addHazard = useApp((s) => s.addHazard);
+  const logReport = useApp((s) => s.logReport);
 
   const [mode, setMode] = useState<Mode>('live');
   const [phase, setPhase] = useState<Phase>('briefing');
@@ -61,14 +66,33 @@ export default function DriveScreen() {
   const [next, setNext] = useState<Callout | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [result, setResult] = useState<{ outcome: RunOutcome; isPb: boolean; prevBest: number | null } | null>(null);
+  const [prompt, setPrompt] = useState<Hazard | null>(null);
 
   const timer = useRef<RunTimer | null>(null);
   const callouts = useRef<CalloutEngine | null>(null);
   const prevFix = useRef<Fix | null>(null);
   const simTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Public reports made this run (limited per run). */
+  const runReports = useRef(0);
+  /** Hazards already asked about this session ("Still there?" once each). */
+  const asked = useRef(new Set<string>());
+  const promptPool = useRef<Hazard[]>([]);
+  const promptOpen = useRef(false);
 
   const cum = useMemo(() => (track ? cumulativeDistances(track.route) : []), [track]);
-  const live = useMemo(() => activeHazards(hazards), [hazards]);
+  const prefs = useMemo(() => hazardPrefs(settings), [settings]);
+  // Drawn on the map vs. called out: unconfirmed reports can be shown but silent.
+  const live = useMemo(() => visibleHazards(hazards, prefs), [hazards, prefs]);
+  const spoken = useMemo(() => spokenHazards(hazards, prefs), [hazards, prefs]);
+  const routes = useMemo(() => (track ? [{ id: track.id, coords: track.route, hue: track.hue, active: true }] : []), [track]);
+  // Shared hazards along this track: a circle around it, refreshed while open.
+  const area = useMemo(() => {
+    if (!track || track.route.length === 0) return { center: null as LngLat | null, radius: 0 };
+    const b = bbox(track.route);
+    const center: LngLat = [(b.minLng + b.maxLng) / 2, (b.minLat + b.maxLat) / 2];
+    return { center, radius: Math.max(...track.route.map((p) => haversine(p, center))) + 200 };
+  }, [track]);
+  useHazardArea(area.center, area.radius);
   const simulated = mode === 'sim';
   const best = useMemo(
     () => (track ? personalBest(runs, track.id, settings.driverName, simulated) : null),
@@ -78,8 +102,9 @@ export default function DriveScreen() {
   const sectorCount = track ? track.gates.filter((g) => g.kind === 'sector').length + 1 : 1;
 
   useEffect(() => {
-    speech.configure({ rate: settings.voiceRate, muted: !settings.voiceEnabled });
-  }, [settings.voiceRate, settings.voiceEnabled]);
+    promptPool.current = live;
+    promptOpen.current = !!prompt;
+  }, [live, prompt]);
 
   useEffect(() => () => {
     speech.stop();
@@ -154,6 +179,16 @@ export default function DriveScreen() {
         setNext(callouts.current.upcoming(1)[0] ?? null);
       }
 
+      // Passing another driver's unconfirmed report: ask whether it's still there.
+      if (t.state === 'running' && !promptOpen.current) {
+        const h = stillTherePrompt(promptPool.current, fix.coord, asked.current);
+        if (h) {
+          asked.current.add(h.id);
+          promptOpen.current = true;
+          setPrompt(h);
+        }
+      }
+
       if (reference && t.state === 'running') {
         const p = progressAtTime(reference, t.elapsedAt(fix.t));
         if (p !== null) {
@@ -200,11 +235,14 @@ export default function DriveScreen() {
   function arm() {
     if (!track) return;
     timer.current = new RunTimer(track, { reference, referenceSplitsMs: best?.splitsMs ?? null });
-    callouts.current = new CalloutEngine(track.route, track.notes, live, {
+    callouts.current = new CalloutEngine(track.route, track.notes, spoken, {
       leadSeconds: settings.leadSeconds,
       callDistances: settings.callDistances,
       units: settings.units,
+      style: settings.calloutStyle,
     }, track.lengthMeters);
+    runReports.current = 0;
+    setPrompt(null);
     prevFix.current = null;
     setCar(null);
     setSplits([]);
@@ -241,14 +279,43 @@ export default function DriveScreen() {
     speech.stop();
     timer.current = null;
     setGhost(null);
+    setPrompt(null);
     setPhase('briefing');
   }
 
+  /**
+   * One tap marks a hazard where the car is. Live runs report it for everyone
+   * (within the limits); simulated positions aren't real, so those stay
+   * personal.
+   */
   function markHazard() {
-    if (!shownCar) return;
-    addHazard(newHazard(newId(), 'other', shownCar.coord, { trackId: track?.id, reportedBy: settings.driverName, note: 'Marked during a run' }));
+    if (!shownCar || !track) return;
+    const at = shownCar.coord;
+    const extra = { trackId: track.id, reportedBy: settings.driverName, note: 'Marked during a run' };
+    if (mode === 'sim') {
+      addHazard(newHazard(newId(), 'other', at, extra));
+      haptics.warning();
+      setToast('Hazard marked just for you (simulation)');
+      return;
+    }
+    const check = checkPublicReport({ at, from: at, log: useApp.getState().reportLog, runCount: runReports.current });
+    if (!check.ok) {
+      haptics.error();
+      setToast(reportBlockMessage(check));
+      return;
+    }
+    const dup = findDuplicate(useApp.getState().hazards, 'other', at);
+    if (dup) {
+      if (!dup.mine) answerHazard(dup, 'confirm', { share: true });
+      haptics.warning();
+      setToast(dup.mine ? 'Already marked' : 'Already reported · you confirmed it');
+      return;
+    }
+    addHazard(newHazard(newId(), 'other', at, { ...extra, scope: 'public', status: 'unconfirmed', reportedFrom: at }));
+    logReport();
+    runReports.current++;
     haptics.warning();
-    setToast('Hazard marked · edit it after your run');
+    setToast('Hazard reported · others hear it once confirmed');
   }
 
   if (!track) {
@@ -285,7 +352,7 @@ export default function DriveScreen() {
         light={settings.mapLight}
         show3dBuildings={settings.show3dBuildings}
         terrain={settings.terrain}
-        routes={[{ id: track.id, coords: track.route, hue: track.hue, active: true }]}
+        routes={routes}
         gates={track.gates}
         hazards={live}
         car={shownCar}
@@ -320,7 +387,22 @@ export default function DriveScreen() {
         </View>
         {phase === 'running' || phase === 'armed' ? (
           <View style={{ marginTop: space.sm }}>
-            <CalloutBanner callout={next} distanceTo={distanceToNext} units={settings.units} leadMeters={lead} />
+            <CalloutBanner callout={next} distanceTo={distanceToNext} units={settings.units} leadMeters={lead} style={settings.calloutStyle} />
+          </View>
+        ) : null}
+        {prompt && phase === 'running' ? (
+          <View style={{ marginTop: space.sm }}>
+            <StillTherePrompt
+              key={prompt.id}
+              hazard={prompt}
+              onAnswer={(vote) => {
+                // Answers from a simulated drive stay on this phone.
+                answerHazard(prompt, vote, { share: mode === 'live' });
+                setPrompt(null);
+                setToast(vote === 'confirm' ? 'Thanks · confirmed' : 'Thanks · hidden for you');
+              }}
+              onDismiss={() => setPrompt(null)}
+            />
           </View>
         ) : null}
         {toast ? (

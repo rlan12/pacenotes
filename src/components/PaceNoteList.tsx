@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { formatDistance, type Units } from '@/core/format';
-import { formatCallDistance, noteLabel } from '@/core/paceNotes';
+import { formatCallDistance, noteLabel, type CalloutStyle } from '@/core/paceNotes';
 import type { PaceNote } from '@/core/types';
 import { haptics } from '@/services/haptics';
 import { colors, space } from '@/theme';
@@ -17,7 +17,7 @@ import { Txt } from './Txt';
 /** How many calls show before "Show all". */
 export const PACE_NOTE_PREVIEW = 15;
 
-export function PaceNoteList({ notes, units }: { notes: PaceNote[]; units: Units }) {
+export function PaceNoteList({ notes, units, style = 'standard' }: { notes: PaceNote[]; units: Units; style?: CalloutStyle }) {
   const [expanded, setExpanded] = useState(false);
   const collapsible = notes.length > PACE_NOTE_PREVIEW;
   const shown = expanded || !collapsible ? notes : notes.slice(0, PACE_NOTE_PREVIEW);
@@ -41,7 +41,7 @@ export function PaceNoteList({ notes, units }: { notes: PaceNote[]; units: Units
               </View>
               <View style={{ flex: 1 }}>
                 <Txt variant="bodyStrong">
-                  {noteLabel(n)}
+                  {noteLabel(n, style)}
                   {n.modifiers.length ? ` ${n.modifiers.join(' ')}` : ''}
                   {n.into ? ' into' : ''}
                 </Txt>

@@ -3,7 +3,7 @@ import { CalloutEngine } from '../callouts';
 import { formatDelta, formatTime } from '../format';
 import { buildGates, detectCrossing } from '../gates';
 import { bearing, cumulativeDistances, destination, haversine, lineLength, projectOntoRoute } from '../geo';
-import { generatePaceNotes, noteLabel } from '../paceNotes';
+import { generatePaceNotes, noteLabel, noteSpeech } from '../paceNotes';
 import { simulateDrive } from '../simulate';
 import { buildReferenceProfile, RunTimer, timeAtProgress } from '../timing';
 import { createTrack, newHazard } from '../track';
@@ -222,7 +222,54 @@ describe('format', () => {
     expect(formatTime(83_456)).toBe('1:23.45');
     expect(formatTime(9_456)).toBe('9.45');
     expect(formatTime(60_000)).toBe('1:00.00');
+    // Exact hundredths are not lost to floating-point rounding.
+    expect(formatTime(2_030)).toBe('2.03');
+    expect(formatTime(8_120)).toBe('8.12');
+    expect(formatTime(61_005, 1)).toBe('1:01.0');
     expect(formatDelta(1234)).toBe('+1.23');
     expect(formatDelta(-560)).toBe('−0.56');
+  });
+});
+
+describe('callout styles', () => {
+  const note = (grade: import('../types').TurnGrade, direction: 'left' | 'right' = 'left') => ({
+    id: 'n',
+    distance: 0,
+    endDistance: 40,
+    direction,
+    grade,
+    modifiers: ['tightens' as const],
+    angle: 60,
+    minRadius: 40,
+  });
+
+  it('says every numbered grade three ways', () => {
+    const grades = [1, 2, 3, 4, 5, 6] as const;
+    expect(grades.map((g) => noteLabel(note(g)))).toEqual(['Left 1', 'Left 2', 'Left 3', 'Left 4', 'Left 5', 'Left 6']);
+    expect(grades.map((g) => noteLabel(note(g), 'reversed'))).toEqual(['Left 6', 'Left 5', 'Left 4', 'Left 3', 'Left 2', 'Left 1']);
+    expect(grades.map((g) => noteLabel(note(g), 'words'))).toEqual([
+      'Left very tight',
+      'Left tight',
+      'Left hard',
+      'Left medium',
+      'Left easy',
+      'Left flat',
+    ]);
+  });
+
+  it('keeps special corners the same in every style, and speech matches the label', () => {
+    for (const style of ['standard', 'reversed', 'words'] as const) {
+      expect(noteLabel(note('hairpin', 'right'), style)).toBe('Hairpin right');
+      expect(noteSpeech(note(3), style)).toBe(`${noteLabel(note(3), style)} tightens`);
+    }
+  });
+
+  it('builds callouts in the chosen style', () => {
+    const track = createTrack({ id: 's', name: 'S', kind: 'sprint', visibility: 'private', waypoints: [], route: sprintRoute(), authorName: 'x' });
+    const numbers = new CalloutEngine(track.route, track.notes, [], {}, track.lengthMeters).upcoming(1)[0].speech;
+    const words = new CalloutEngine(track.route, track.notes, [], { style: 'words' }, track.lengthMeters).upcoming(1)[0].speech;
+    expect(numbers).toMatch(/\d/);
+    expect(words).toMatch(/flat|easy|medium|hard|tight|Hairpin|Square|Kink/);
+    expect(words).not.toMatch(/(Left|Right) \d/);
   });
 });

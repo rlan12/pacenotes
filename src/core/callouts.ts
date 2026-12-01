@@ -1,5 +1,6 @@
 import { cumulativeDistances, projectOntoRoute } from './geo';
-import { formatCallDistance, noteSpeech } from './paceNotes';
+import { isTentative } from './hazardRules';
+import { formatCallDistance, noteSpeech, type CalloutStyle } from './paceNotes';
 import type { Hazard, HazardType, LngLat, PaceNote } from './types';
 
 export const HAZARD_LABELS: Record<HazardType, string> = {
@@ -24,6 +25,8 @@ export interface Callout {
   /** Notes included in this callout (chained "into" notes are grouped). */
   notes: PaceNote[];
   hazard?: Hazard;
+  /** An unconfirmed report from another driver ("Possible pothole"). */
+  tentative?: boolean;
 }
 
 export interface CalloutOptions {
@@ -38,6 +41,8 @@ export interface CalloutOptions {
   /** Whether straight distances ("100") are appended. */
   callDistances: boolean;
   units: 'metric' | 'imperial';
+  /** How corner grades are called (numbers, reversed numbers or words). */
+  style: CalloutStyle;
 }
 
 export const DEFAULT_CALLOUT_OPTIONS: CalloutOptions = {
@@ -47,6 +52,7 @@ export const DEFAULT_CALLOUT_OPTIONS: CalloutOptions = {
   hazardCorridorMeters: 25,
   callDistances: true,
   units: 'metric',
+  style: 'standard',
 };
 
 interface Pending {
@@ -134,7 +140,7 @@ function buildQueue(
       group.push(notes[++i]);
     }
     const last = group[group.length - 1];
-    let speech = group.map(noteSpeech).join(' into ');
+    let speech = group.map((n) => noteSpeech(n, opts.style)).join(' into ');
     if (opts.callDistances && last.distanceToNext) {
       speech += `, ${formatCallDistance(last.distanceToNext, opts.units)}`;
     }
@@ -149,15 +155,18 @@ function buildQueue(
     if (h.expiresAt < now) continue;
     const proj = projectOntoRoute(h.coord, route, cum);
     if (proj.offset > opts.hazardCorridorMeters) continue;
+    const tentative = isTentative(h);
+    const label = HAZARD_LABELS[h.type].toLowerCase();
     items.push({
       distance: proj.distance,
       callout: {
         id: `h-${h.id}`,
         kind: 'hazard',
         distance: proj.distance,
-        speech: `Caution, ${HAZARD_LABELS[h.type].toLowerCase()}`,
+        speech: tentative ? `Possible ${label}` : `Caution, ${label}`,
         notes: [],
         hazard: h,
+        tentative,
       },
     });
   }
