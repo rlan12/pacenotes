@@ -10,7 +10,6 @@ import { HoldToConfirm } from '@/components/Pressables';
 import { Track3D } from '@/components/Track3D';
 import { Txt } from '@/components/Txt';
 import { samplePass } from '@/core/shapes';
-import { useDeviceTilt } from '@/hooks/useDeviceTilt';
 import { haptics } from '@/services/haptics';
 import { AGREEMENT_VERSION, useApp } from '@/state/store';
 import { colors, radius, space, spring } from '@/theme';
@@ -40,7 +39,6 @@ export default function AgreementScreen() {
   const accept = useApp((s) => s.acceptAgreement);
   const [checked, setChecked] = useState<boolean[]>(TERMS.map(() => false));
   const all = checked.every(Boolean);
-  const tilt = useDeviceTilt(7);
   const heroRoute = useMemo(() => samplePass([0, 0]), []);
   const heroSize = Math.min(width - space.md * 2, 380);
 
@@ -50,9 +48,9 @@ export default function AgreementScreen() {
       <ScrollView
         contentContainerStyle={{ paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.xxl, paddingHorizontal: space.md }}
         showsVerticalScrollIndicator={false}>
-        <Animated.View style={[styles.hero, tilt]}>
+        <View style={styles.hero}>
           <Track3D route={heroRoute} size={heroSize} height={heroSize * 0.72} hue={218} spinSeconds={36} interactive={false} />
-        </Animated.View>
+        </View>
 
         <Animated.View entering={FadeInDown.duration(700).delay(250)} style={styles.brand}>
           <Txt variant="label" color={colors.accent}>

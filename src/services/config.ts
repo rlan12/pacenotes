@@ -13,4 +13,5 @@ export const config = {
 };
 
 export const hasMapbox = config.mapboxToken.startsWith('pk.');
-export const hasBackend = !!config.supabaseUrl && !!config.supabaseAnonKey;
+// Only a real web address counts, so placeholder text in .env can't crash startup.
+export const hasBackend = /^https?:\/\/[^\s]+$/.test(config.supabaseUrl) && config.supabaseAnonKey.length > 20;
